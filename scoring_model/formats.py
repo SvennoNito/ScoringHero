@@ -164,32 +164,50 @@ def write_yasa(scoring, path):
 
 _SLEEPTRIP_STAGES = {"0": "Wake", "1": "N1", "2": "N2", "3": "N3", "5": "REM"}
 _SLEEPTRIP_CODES = _invert(_SLEEPTRIP_STAGES)
+_SLEEPTRIP_UNSCORED = "-1"
 
 
 def load_sleeptrip(path):
-    """First column is the stage code; rows whose first column is not a code are
-    skipped. Artefact flags: the second column of every row as an int (0 if absent or not
-    a number), the per-epoch artefact flag."""
+    """One row per epoch: first column the stage code, second the artefact flag (an int;
+    0 if absent or not a number). A first row without an integer code is a header and is
+    skipped, as are empty rows. Code -1 is unscored; any other unknown code becomes
+    unscored and is listed."""
     with open(path, "r", newline="") as csvfile:
-        all_lines = list(csv.reader(csvfile))
-    stages = [
-        _SLEEPTRIP_STAGES[row[0]] for row in all_lines if row and row[0] in _SLEEPTRIP_STAGES
-    ]
-    artefact_flags = []
-    if any(len(row) >= 2 for row in all_lines):
-        for row in all_lines:
-            try:
-                artefact_flags.append(int(row[1]))
-            except (ValueError, IndexError):
-                artefact_flags.append(0)
-    return Loaded.from_columns(stages, "Sleeptrip", artefact_flags=artefact_flags)
+        rows = [row for row in csv.reader(csvfile) if row]
+    if rows and not _is_int(rows[0][0]):
+        rows = rows[1:]
+    stages, artefact_flags, unrecognised = [], [], []
+    for row in rows:
+        code = row[0].strip()
+        if code in _SLEEPTRIP_STAGES:
+            stages.append(_SLEEPTRIP_STAGES[code])
+        else:
+            stages.append(UNSCORED)
+            if code != _SLEEPTRIP_UNSCORABLE:
+                unrecognised.append(code)
+        try:
+            artefact_flags.append(int(row[1]))
+        except (ValueError, IndexError):
+            artefact_flags.append(0)
+    return Loaded.from_columns(
+        stages, "Sleeptrip", artefact_flags=artefact_flags, unrecognised=unrecognised
+    )
+
+
+def _is_int(text):
+    try:
+        int(text)
+    except ValueError:
+        return False
+    return True
 
 
 def write_sleeptrip(scoring, path):
+    """Unscored and Inconclusive epochs are written as -1 (unscored)."""
     with open(path, "w", newline="") as csvfile:
         writer = csv.writer(csvfile)
         for i in range(len(scoring)):
-            code = _SLEEPTRIP_CODES.get(scoring.stage(i), "")
+            code = _SLEEPTRIP_CODES.get(scoring.stage(i), _SLEEPTRIP_UNSCORED)
             writer.writerow([code, 0 if scoring.clean(i) else 1])
 
 

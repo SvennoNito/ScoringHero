@@ -68,13 +68,14 @@ def test_yasa_fixture_skips_non_matching_rows(tmp_path):
     assert load("yasa", p).stages == ["Wake", "N1", "N2", "N3", "REM", "REM"]
 
 
-def test_sleeptrip_fixture_skips_rows_and_returns_artefact_column(tmp_path):
+def test_sleeptrip_keeps_every_row_as_an_epoch_and_lists_unknown_codes(tmp_path):
     p = tmp_path / "a.csv"
-    p.write_text("stage,art\n0,0\n1,1\n2\n3,0\n5,0\n4,0\n")
+    p.write_text("stage,art\n0,0\n-1,1\n2\n3,x\n4,1\n\n5,0\n")
     loaded = load("sleeptrip", p)
-    assert loaded.stages == ["Wake", "N1", "N2", "N3", "REM"]
-    assert column(loaded, "source") == ["Sleeptrip"] * 5
-    assert loaded.artefact_flags == [0, 0, 1, 0, 0, 0, 0]
+    assert loaded.stages == ["Wake", None, "N2", "N3", None, "REM"]
+    assert column(loaded, "source") == ["Sleeptrip", None, "Sleeptrip", "Sleeptrip", None, "Sleeptrip"]
+    assert loaded.artefact_flags == [0, 1, 0, 0, 1, 0]
+    assert loaded.unrecognised == ["4"]
 
 
 def test_sleepyland_fixture_with_confidence(tmp_path):
@@ -213,7 +214,7 @@ def test_writers_keep_exact_on_disk_output(tmp_path):
 
     assert text("vis", ".vis") == "0\n1 0\n2 r\n3 0\n"
     assert text("yasa", ".txt") == "W\nR\n\n"
-    assert text("sleeptrip", ".csv") == "0,0\n5,0\n,0\n"
+    assert text("sleeptrip", ".csv") == "0,0\n5,0\n-1,0\n"
     assert text("sleepyland", ".annot") == (
         "Epoch\tStage\tStart\tEnd\tDuration\tMeta\n"
         "1\tW\t0\t30\t30\tpW=0.8; pN1=0.0; pN2=0.0; pN3=0.0; pR=0.0\n"

@@ -233,7 +233,7 @@ Predictions are imported as a scoring you can review, correct and export.
 |--------|------|----------|
 | ScoringHero | `.json` | native: stages, events, confidence |
 | YASA | `.txt` | one token per line: `W/WAKE`, `N1/NREM1/1`, `N2/NREM2/2`, `N3/NREM3/3`, `R/REM/4` |
-| Sleeptrip | `.csv` | numeric column: 0 W, 1 N1, 2 N2, 3 N3, 5 REM |
+| Sleeptrip | `.csv` | numeric column: 0 W, 1 N1, 2 N2, 3 N3, 5 REM, -1 unscored (Inconclusive also exports as -1) |
 | Sleepyland | `.annot` | tab-separated, col 1 stage (`W N1 N2 N3 R`), col 5 `pW=..;pN1=..;…` used as confidence |
 | GSSC | `.csv` | header `Epoch, Time, Stage, Conf_W, …, Conf_R`; 0 W, 1 N1, 2 N2, 3 N3, 4 REM |
 | Zurich VIS | `.vis` | first line offset, then `<epoch> <code> [comment]`; `0 1 2 3 r`, `e` = repeat previous; 20 s epochs |
@@ -329,5 +329,5 @@ This software is free to use for research, and always will be. If it improved yo
 Use this software as part of your work? Please cite via the metadata in [`CITATION.cff`](CITATION.cff) (or GitHub's *"Cite this repository"* button, top right), e.g. APA:
 
 <!-- CITATION:START -->
-> Leach, S. (2026). *Scoring Hero* (Version 0.3.2) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.23495148
+> Leach, S. (2026). *Scoring Hero* (Version 0.3.3) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.23495148
 <!-- CITATION:END -->
