@@ -183,7 +183,7 @@ def load_sleeptrip(path):
             stages.append(_SLEEPTRIP_STAGES[code])
         else:
             stages.append(UNSCORED)
-            if code != _SLEEPTRIP_UNSCORABLE:
+            if code != _SLEEPTRIP_UNSCORED:
                 unrecognised.append(code)
         try:
             artefact_flags.append(int(row[1]))
