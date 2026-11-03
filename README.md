@@ -4,7 +4,7 @@
 
 **Open-source sleep EEG visualization, annotation and scoring**
 
-Developed by Sven Leach · Used by research labs & clinicians alike
+Used by research labs & clinicians alike
 
 [![Latest Release](https://img.shields.io/github/v/release/SvennoNito/ScoringHero?style=for-the-badge&label=Release&color=blue)](https://github.com/SvennoNito/ScoringHero/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/SvennoNito/ScoringHero/total?style=for-the-badge&label=Downloads)](https://github.com/SvennoNito/ScoringHero/releases)
