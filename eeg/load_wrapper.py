@@ -4,18 +4,21 @@ from config.channel_settings import append_channels
 from config.write_configuration import write_configuration
 from config.load_configuration import load_configuration
 from scoring.scoring_import_comparison import clear_comparison
+from scoring_model.clean_sync import sync_clean
 from scoring_model.formats import load_scoringhero
 from scoring_model.scoring import Scoring
 from widgets.resolveDialog import resolve_loaded
 from scoring_model.event_records import events_from_records
 from .datatypes import DATATYPES
 from .load_physio import (
+    LengthMismatch,
     add_physio_batch_with_resolutions,
     classify_physio_file,
     default_signal_overrides,
     load_physio_batch_with_resolutions,
 )
 from .physio_event_assignment_dialog import assign_physio_events
+from .physio_length_mismatch_dialog import PhysioLengthMismatchDialog
 from .physio_signal_or_event_dialog import PhysioSignalOrEventDialog
 from .physio_signal_details_dialog import PhysioSignalDetailsDialog
 from .number_of_epochs import number_of_epochs
@@ -237,18 +240,58 @@ def add_signal_wrapper_busy(ui, filenames, on_error):
 
 def _add_signal_heavy(ui, filenames, resolutions):
     """Pure-compute half of adding (no GUI objects, runs on a worker thread). Returns
-    (eeg_data, srate, new_channel_names, new_units, event_values)."""
+    (eeg_data, srate, new_channel_names, new_units, event_values), or a LengthMismatch
+    if the incoming batch resolves to more samples than the open recording (resolved on
+    the GUI thread afterwards, in _show_added: the actual resulting lengths are only
+    known once this heavy step has parsed and resampled the batch)."""
     return add_physio_batch_with_resolutions(
         filenames, resolutions, ui.eeg_data, ui.config[0]["Sampling_rate_hz"]
     )
 
 
+def _resolve_length_mismatch(ui, mismatch):
+    """Ask the user to truncate the incoming batch or extend the recording (ticket
+    #114). Returns (result, extend_requested) in the shape _show_added expects from a
+    resolved add_physio_batch_with_resolutions call, or None if the dialog was
+    cancelled (the caller aborts the whole Add, nothing changes)."""
+    epoch_length_s = ui.config[0]["Epoch_length_s"]
+    existing_epochs = number_of_epochs(mismatch.existing_length, mismatch.target_srate, epoch_length_s)
+    new_epochs = number_of_epochs(mismatch.new_length, mismatch.target_srate, epoch_length_s)
+
+    dialog = PhysioLengthMismatchDialog(existing_epochs, new_epochs)
+    if not dialog.exec():
+        return None
+
+    if dialog.get_choice() == "truncate":
+        new_data = mismatch.new_data[:, : mismatch.existing_length]
+        combined = np.vstack([mismatch.resampled_existing, new_data])
+        extend_requested = False
+    else:
+        pad = mismatch.new_length - mismatch.existing_length
+        padded_existing = np.pad(mismatch.resampled_existing, ((0, 0), (0, pad)), mode="constant")
+        combined = np.vstack([padded_existing, mismatch.new_data])
+        extend_requested = True
+
+    result = (combined, mismatch.target_srate, mismatch.new_channel_names, mismatch.new_units,
+              mismatch.event_values)
+    return result, extend_requested
+
+
 def _show_added(ui, result):
-    """GUI-thread half of adding: apply the appended eeg_data/channels/rate (if the
-    batch had a Signal file; a resampled-up existing recording invalidates any loaded
-    overlay signal and the cached filter window, same reasoning as a fresh load) and
-    assign the batch's Event values into the already-open recording's ui.events, then
-    rebuild the displayed signal and analysis data."""
+    """GUI-thread half of adding: resolve a LengthMismatch (truncate or extend; cancel
+    aborts the whole Add untouched) if the heavy step found one, then apply the
+    appended eeg_data/channels/rate (if the batch had a Signal file; a resampled-up
+    existing recording invalidates any loaded overlay signal and the cached filter
+    window, same reasoning as a fresh load), assign the batch's Event values into the
+    already-open recording's ui.events, and rebuild the displayed signal and analysis
+    data."""
+    extend_requested = False
+    if isinstance(result, LengthMismatch):
+        resolved = _resolve_length_mismatch(ui, result)
+        if resolved is None:
+            return
+        result, extend_requested = resolved
+
     eeg_data, srate, new_channel_names, new_units, event_values = result
     epoch_length_s = ui.config[0]["Epoch_length_s"]
 
@@ -263,6 +306,17 @@ def _show_added(ui, result):
         times_vector(ui)
         drop_overlay_signal(ui)
         ui.FilterWindow = None
+
+        if extend_requested:
+            # The recording grew: Scoring and Events must grow to match (the new
+            # epochs start out unscored). A loaded comparison scoring belongs to the
+            # old, shorter length and would no longer line up epoch-for-epoch with the
+            # extended recording (disagreements()/next_disagreement() require equal
+            # length), so it is dropped rather than left silently misaligned.
+            ui.scoring = ui.scoring.extended(ui.numepo)
+            ui.events.set_grid(epoch_length_s, ui.numepo)
+            sync_clean(ui.scoring, set(), ui.events.artefact_epochs())
+            clear_comparison(ui)
 
     assign_physio_events(ui, event_values, epoch_length_s)
     settings_changed(ui, lambda: apply_tf_visibility(ui))

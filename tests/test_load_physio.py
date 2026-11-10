@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from eeg.load_physio import (
+    LengthMismatch,
     add_physio_batch_with_resolutions,
     classify_physio_file,
     default_signal_overrides,
@@ -404,14 +405,33 @@ def test_add_batch_resamples_the_open_recording_up_when_incoming_native_rate_is_
     np.testing.assert_allclose(combined[1], [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0])
 
 
-def test_add_batch_raises_a_clear_error_on_resulting_length_mismatch(tmp_path):
+def test_add_batch_shorter_than_the_open_recording_is_zero_padded_without_prompting(tmp_path):
     existing_data = np.array([[1.0, 2.0, 3.0, 4.0]])  # 4 samples at 4 Hz
     path = _write_physio(
         tmp_path, "acc", ["unix_timestamp", "acc"], {}, "fs", 4,
         [[0.0, 10.0], [0.25, 20.0], [0.5, 30.0]],  # only 3 samples
     )
-    with pytest.raises(ValueError, match="not yet supported"):
-        add_physio_batch_with_resolutions([path], {}, existing_data, 4)
+    combined, srate, names, units, event_values = add_physio_batch_with_resolutions(
+        [path], {}, existing_data, 4,
+    )
+    assert combined.shape == (2, 4)
+    np.testing.assert_allclose(combined[1], [10.0, 20.0, 30.0, 0.0])  # zero-padded to fit
+
+
+def test_add_batch_longer_than_the_open_recording_returns_a_length_mismatch(tmp_path):
+    existing_data = np.array([[1.0, 2.0, 3.0, 4.0]])  # 4 samples at 4 Hz
+    path = _write_physio(
+        tmp_path, "acc", ["unix_timestamp", "acc"], {}, "fs", 4,
+        [[0.0, 10.0], [0.25, 20.0], [0.5, 30.0], [0.75, 40.0], [1.0, 50.0]],  # 5 samples
+    )
+    result = add_physio_batch_with_resolutions([path], {}, existing_data, 4)
+    assert isinstance(result, LengthMismatch)
+    assert result.existing_length == 4
+    assert result.new_length == 5
+    assert result.target_srate == 4
+    np.testing.assert_allclose(result.resampled_existing[0], [1.0, 2.0, 3.0, 4.0])
+    np.testing.assert_allclose(result.new_data[0], [10.0, 20.0, 30.0, 40.0, 50.0])
+    assert result.new_channel_names == ["acc"]
 
 
 def test_add_batch_event_only_batch_leaves_existing_data_and_rate_untouched(tmp_path):
