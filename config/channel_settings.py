@@ -113,6 +113,27 @@ def default_channels(number_of_signals, channel_names, units=None):
     ])
 
 
+def append_channels(channels, new_channel_names, new_units=None):
+    """Channel settings for `channels` (an already-open recording's own list) with
+    new_channel_names appended: each new channel's Signal_index continues after the
+    existing ones' (file signal order = load order, same as a multi-file Load),
+    scaling and visibility defaults computed as if the combined channel count were
+    the file's own (mirrors default_channels); existing channels and their settings
+    are untouched. Names are kept unique against the whole combined list."""
+    start = len(channels)
+    total = start + len(new_channel_names)
+    appended = [
+        _default_channel(_Signal(
+            start + i,
+            name,
+            new_units[i] if new_units is not None and i < len(new_units) else None,
+            total,
+        ))
+        for i, name in enumerate(new_channel_names)
+    ]
+    return _make_names_unique(channels + appended)
+
+
 def _is_derived(channel):
     return channel.get("derived", False)
 
