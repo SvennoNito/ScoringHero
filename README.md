@@ -21,16 +21,16 @@ Used by research labs & clinicians alike
 
 | Platform | Variant | File | |
 |----------|---------|------|---|
-| Windows | **Full** (GSSC + NIDRA bundled, about 290 MB) | `auto-scoringhero_windows.exe` | [Download](https://github.com/SvennoNito/ScoringHero/releases/latest/download/auto-scoringhero_windows.exe) |
-| Windows | **Lite** (about 80 MB) | `scoringhero_windows.exe` | [Download](https://github.com/SvennoNito/ScoringHero/releases/latest/download/scoringhero_windows.exe) |
-| macOS (Apple Silicon) | **Lite** | `scoringhero_mac_arm64` | [Download](https://github.com/SvennoNito/ScoringHero/releases/latest/download/scoringhero_mac_arm64) |
-| macOS (Intel) | **Lite** | `scoringhero_mac_x86_64` | [Download](https://github.com/SvennoNito/ScoringHero/releases/latest/download/scoringhero_mac_x86_64) |
+| Windows | **Full** (GSSC + NIDRA bundled, about 290 MB) | `scoringhero_windows.exe` | [Download](https://github.com/SvennoNito/ScoringHero/releases/latest/download/scoringhero_windows.exe) |
+| Windows | **Lite** (about 80 MB) | `scoringhero_windows-lite.exe` | [Download](https://github.com/SvennoNito/ScoringHero/releases/latest/download/scoringhero_windows-lite.exe) |
+| macOS (Apple Silicon) | **Lite** | `scoringhero_mac_arm64-lite` | [Download](https://github.com/SvennoNito/ScoringHero/releases/latest/download/scoringhero_mac_arm64-lite) |
+| macOS (Intel) | **Lite** | `scoringhero_mac_x86_64-lite` | [Download](https://github.com/SvennoNito/ScoringHero/releases/latest/download/scoringhero_mac_x86_64-lite) |
 
 Links always point at the newest release. See [all releases and release notes](https://github.com/SvennoNito/ScoringHero/releases).
 
 On macOS, GSSC and NIDRA need the Windows **Full** build or a [source install](#development); macOS downloads are Lite only.
 
-**macOS Gatekeeper:** the app is not Apple-registered. Run `chmod +x scoringhero_mac_<arch>` in Terminal, then System Settings → Privacy & Security → **Open Anyway**.
+**macOS Gatekeeper:** the app is not Apple-registered. Run `chmod +x scoringhero_mac_<arch>-lite` in Terminal, then System Settings → Privacy & Security → **Open Anyway**.
 
 **Privacy:** ScoringHero runs fully locally and sends no data.
 
