@@ -8,6 +8,7 @@ from scoring_model.scoring import Scoring
 from widgets.resolveDialog import resolve_loaded
 from scoring_model.event_records import events_from_records
 from .datatypes import DATATYPES
+from .load_physio import load_physio_batch
 from .number_of_epochs import number_of_epochs
 from signal_processing.times_vector import times_vector
 from utilities.apply_tf_visibility import apply_tf_visibility
@@ -67,26 +68,30 @@ def load_wrapper_busy(ui, datatype, extra_files, on_error):
 
 def _load_heavy(ui, datatype, extra_files):
     """Pure-compute half of loading (no GUI objects). Returns the loaded ScoringHero file (None if there is none)."""
-    ui.eeg_data, srate, channel_names, units = load_single(ui.filename, datatype)
+    if datatype == "physio":
+        primary_path = f"{ui.filename}.tsv.gz"
+        ui.eeg_data, srate, channel_names, units = load_physio_batch([primary_path, *(extra_files or [])])
+    else:
+        ui.eeg_data, srate, channel_names, units = load_single(ui.filename, datatype)
 
-    if extra_files:
-        for filepath in extra_files:
-            prefix, _ = os.path.splitext(filepath)
-            extra_data, extra_srate, extra_channel_names, extra_units = load_single(prefix, datatype)
-            if extra_srate != srate:
-                raise ValueError(
-                    f"Sampling rate mismatch: primary file has {srate} Hz, "
-                    f"but '{os.path.basename(filepath)}' has {extra_srate} Hz."
-                )
-            if extra_data.shape[1] != ui.eeg_data.shape[1]:
-                raise ValueError(
-                    f"Sample count mismatch: primary file has {ui.eeg_data.shape[1]} samples, "
-                    f"but '{os.path.basename(filepath)}' has {extra_data.shape[1]} samples. "
-                    f"All files must have the same number of samples."
-                )
-            ui.eeg_data = np.vstack([ui.eeg_data, extra_data])
-            channel_names = channel_names + extra_channel_names
-            units = units + extra_units
+        if extra_files:
+            for filepath in extra_files:
+                prefix, _ = os.path.splitext(filepath)
+                extra_data, extra_srate, extra_channel_names, extra_units = load_single(prefix, datatype)
+                if extra_srate != srate:
+                    raise ValueError(
+                        f"Sampling rate mismatch: primary file has {srate} Hz, "
+                        f"but '{os.path.basename(filepath)}' has {extra_srate} Hz."
+                    )
+                if extra_data.shape[1] != ui.eeg_data.shape[1]:
+                    raise ValueError(
+                        f"Sample count mismatch: primary file has {ui.eeg_data.shape[1]} samples, "
+                        f"but '{os.path.basename(filepath)}' has {extra_data.shape[1]} samples. "
+                        f"All files must have the same number of samples."
+                    )
+                ui.eeg_data = np.vstack([ui.eeg_data, extra_data])
+                channel_names = channel_names + extra_channel_names
+                units = units + extra_units
 
     try:
         numchans = ui.eeg_data.shape[0]

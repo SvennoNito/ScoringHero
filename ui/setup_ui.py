@@ -122,7 +122,7 @@ def setup_ui(ui, MainWindow):
     ui.menu.addAction(ui.menu_file.menuAction())
 
     # Load EEG submenu
-    ui.submenu_load_eeg = QMenu("Load EEG", ui.menu_file)
+    ui.submenu_load_eeg = QMenu("Load signal", ui.menu_file)
     ui.submenu_load_eeg.setIcon(icon("folder-open"))
     ui.submenu_load_eeg.setObjectName("submenu_load_eeg")
     ui.menu_file.addMenu(ui.submenu_load_eeg)
@@ -148,6 +148,10 @@ def setup_ui(ui, MainWindow):
     ui.action_load_bdf.setObjectName("action_load_bdf")
     ui.action_load_bdf.triggered.connect(lambda: eeg_import_window(ui, MainWindow, datatype="bdf"))
     ui.submenu_load_eeg.addAction(ui.action_load_bdf)
+    ui.action_load_physio = QAction("Load physiological signal (.tsv.gz)", ui)
+    ui.action_load_physio.setObjectName("action_load_physio")
+    ui.action_load_physio.triggered.connect(lambda: eeg_import_window(ui, MainWindow, datatype="physio"))
+    ui.submenu_load_eeg.addAction(ui.action_load_physio)
 
 
     ui.submenu_scoring = QMenu("Load Scoring", ui.menu_file)
