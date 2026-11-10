@@ -162,3 +162,5 @@ _Avoid_: standard build, basic build
 **Full build**:
 A downloadable ScoringHero build with GSSC and NIDRA bundled. Available for Windows only; on macOS the Autoscorers come from a source install.
 _Avoid_: auto build, bundled build
+
+**Asset rename (first release after this note)**: `scoringhero_windows.exe` used to mean the Lite build; it now means the **Full build** (`auto-scoringhero_windows.exe` renamed to `scoringhero_windows.exe`), and the former Lite asset is `scoringhero_windows-lite.exe`. macOS Lite assets gained a `-lite` suffix (`scoringhero_mac_arm64-lite`, `scoringhero_mac_x86_64-lite`). Mention this breaking rename in that release's notes: any existing direct link to `scoringhero_windows.exe` now silently downloads the ~290 MB Full build instead of the ~80 MB Lite one.
