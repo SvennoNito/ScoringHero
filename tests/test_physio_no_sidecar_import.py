@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import eeg.physio_signal_details_dialog as signal_details_dialog_module
 import eeg.physio_signal_or_event_dialog as signal_or_event_dialog_module
-from eeg.load_wrapper import _resolve_physio_ambiguities
+from eeg.load_wrapper import _resolve_physio_ambiguities, load_wrapper_busy
 
 
 def _write_no_sidecar(directory, name, rows):
@@ -123,3 +123,30 @@ def test_mixed_batch_prompts_only_the_sidecar_less_extra_file(tmp_path, unloaded
     resolutions = _resolve_physio_ambiguities(ui, "physio", [extra])
 
     assert resolutions == {extra: ("event",)}
+
+
+def test_invalid_sampling_rate_entered_in_the_rate_dialog_routes_to_on_error(tmp_path, unloaded_ui, monkeypatch):
+    """Finding #1 regression: a bad rate entered in the no-sidecar rate+names dialog
+    raises a ValueError inside _resolve_physio_filenames; load_wrapper_busy must catch
+    it and hand it to on_error, not let it crash out of the GUI slot."""
+    path = _write_no_sidecar(tmp_path, "bvp", [[0.0, 1.0]])
+    ui = unloaded_ui
+    ui.filename = path[: -len(".tsv.gz")]
+
+    monkeypatch.setattr(
+        signal_or_event_dialog_module.PhysioSignalOrEventDialog, "exec",
+        lambda self: (self._choose_signal(), True)[1],
+    )
+
+    def fake_details_exec(self):
+        self._rate_edit.setText("0")
+        return True
+
+    monkeypatch.setattr(signal_details_dialog_module.PhysioSignalDetailsDialog, "exec", fake_details_exec)
+
+    errors = []
+    load_wrapper_busy(ui, "physio", None, errors.append)
+
+    assert len(errors) == 1
+    assert isinstance(errors[0], ValueError)
+    assert "sampling rate" in str(errors[0])

@@ -11,9 +11,9 @@ from scoring_model.events import N_SLOTS
 
 
 class PhysioEventAssignmentDialog(QDialog):
-    """One row per EventValue: an Event-slot dropdown (Skip, F0..F12; default = next
-    unused slot in order of first appearance) and an editable label (default =
-    `entry.default_label`)."""
+    """One row per EventValue: an Event-slot dropdown (Skip, A, F1..F12; default = next
+    unused slot in order of first appearance, starting at F1 -- slot 0/"A" is never
+    auto-assigned) and an editable label (default = `entry.default_label`)."""
 
     def __init__(self, entries, parent=None):
         super().__init__(parent)
@@ -24,7 +24,8 @@ class PhysioEventAssignmentDialog(QDialog):
         outer_layout.setSpacing(10)
         outer_layout.addWidget(QLabel(
             "The selected file(s) contain event markers.\n"
-            "Assign each distinct value to an event slot (or 'Skip' to ignore it):"
+            "Assign each distinct value to an event slot (or 'Skip' to ignore it):\n"
+            "Only slot A makes ScoringHero treat the covered epochs as artefacts."
         ))
 
         scroll = QScrollArea()
@@ -32,7 +33,7 @@ class PhysioEventAssignmentDialog(QDialog):
         inner_widget = QWidget()
         inner_layout = QVBoxLayout(inner_widget)
 
-        options = ["Skip"] + [f"F{i}" for i in range(N_SLOTS)]
+        options = ["Skip", "A"] + [f"F{i}" for i in range(1, N_SLOTS)]
         self._rows = []
         for i, entry in enumerate(entries):
             row = QHBoxLayout()
@@ -41,8 +42,8 @@ class PhysioEventAssignmentDialog(QDialog):
             row.addWidget(label_edit)
             combo = QComboBox()
             combo.addItems(options)
-            if i < N_SLOTS:  # auto-assign in order of first appearance, one slot each
-                combo.setCurrentIndex(i + 1)
+            if i < N_SLOTS - 1:  # auto-assign F1.. in order of first appearance; slot 0/A is never a default
+                combo.setCurrentIndex(i + 2)
             row.addWidget(combo)
             inner_layout.addLayout(row)
             self._rows.append((entry.value, combo, label_edit))
@@ -72,7 +73,7 @@ class PhysioEventAssignmentDialog(QDialog):
             text = combo.currentText()
             if text == "Skip":
                 continue
-            slot = int(text[1:])  # F0 -> 0, F12 -> 12
+            slot = 0 if text == "A" else int(text[1:])  # A -> 0, F1 -> 1, F12 -> 12
             mapping[value] = (slot, label_edit.text())
         return mapping
 

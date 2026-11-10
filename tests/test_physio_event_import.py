@@ -63,11 +63,12 @@ def test_assign_physio_events_places_100ms_point_events_at_the_chosen_slots(unlo
     monkeypatch.setattr(physio_dialog_module.PhysioEventAssignmentDialog, "exec", lambda self: True)
     assign_physio_events(ui, event_values, epoch_length_s=30)
 
-    # default mapping: first distinct value -> slot 0, second -> slot 1
-    assert ui.events.label(0) == "Loud tone"
-    assert ui.events.spans(0) == [[5.0, 5.1], [65.0, 65.1]]
-    assert ui.events.label(1) == "Soft tone"
-    assert ui.events.spans(1) == [[35.0, 35.1]]
+    # default mapping: first distinct value -> slot 1, second -> slot 2 (slot 0/A is
+    # never auto-assigned: it's the artefact slot)
+    assert ui.events.label(1) == "Loud tone"
+    assert ui.events.spans(1) == [[5.0, 5.1], [65.0, 65.1]]
+    assert ui.events.label(2) == "Soft tone"
+    assert ui.events.spans(2) == [[35.0, 35.1]]
 
 
 def test_assign_physio_events_adds_nothing_when_the_user_skips_all(unloaded_ui, monkeypatch):

@@ -121,7 +121,9 @@ def _resolve_physio_filenames(filenames):
 
 def load_wrapper(ui, datatype, extra_files=None):
     """Load at startup: reading the files blocks, building the displayed signal and
-    the analysis data runs under the busy indicator."""
+    the analysis data runs under the busy indicator. No `on_error` here (startup-only,
+    for the example recording, never a user file pick): a resolution ValueError is
+    allowed to propagate, as callers/tests of this entry point already expect."""
     _reset_for_new_recording(ui)
     resolutions = _resolve_physio_ambiguities(ui, datatype, extra_files)
     if resolutions is None:
@@ -133,7 +135,11 @@ def load_wrapper(ui, datatype, extra_files=None):
 def load_wrapper_busy(ui, datatype, extra_files, on_error):
     """Load with the heavy step off the GUI thread and a busy indicator on top."""
     _reset_for_new_recording(ui)
-    resolutions = _resolve_physio_ambiguities(ui, datatype, extra_files)
+    try:
+        resolutions = _resolve_physio_ambiguities(ui, datatype, extra_files)
+    except ValueError as e:
+        on_error(e)
+        return
     if resolutions is None:
         return
     run_busy(ui, "Loading recording…",
@@ -230,7 +236,11 @@ def add_signal_wrapper_busy(ui, filenames, on_error):
     prompts as Load signal's physio path), then append under the busy indicator. The
     open recording's own file identity (ui.filename) is untouched; unlike Load signal,
     an Event-only batch is accepted."""
-    resolutions = _resolve_physio_filenames(filenames)
+    try:
+        resolutions = _resolve_physio_filenames(filenames)
+    except ValueError as e:
+        on_error(e)
+        return
     if resolutions is None:
         return
     run_busy(ui, "Adding signal…",

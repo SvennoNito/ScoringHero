@@ -272,8 +272,8 @@ def test_add_signal_event_only_batch_adds_events_without_changing_channels(tmp_p
     n_channels_before = len(ui.config[1])
     eeg_data_before = ui.eeg_data
     srate_before = ui.config[0]["Sampling_rate_hz"]
-    spans_before_0 = ui.events.spans(0)
     spans_before_1 = ui.events.spans(1)
+    spans_before_2 = ui.events.spans(2)
 
     path = _write_physio_event(tmp_path, "markers", "trial_type", [[0.0, "loud"], [1.0, "soft"]])
     monkeypatch.setattr(physio_dialog_module.PhysioEventAssignmentDialog, "exec", lambda self: True)
@@ -286,9 +286,27 @@ def test_add_signal_event_only_batch_adds_events_without_changing_channels(tmp_p
     assert len(ui.config[1]) == n_channels_before  # no new channels
     assert ui.eeg_data is eeg_data_before  # untouched
     assert ui.config[0]["Sampling_rate_hz"] == srate_before
-    assert ui.events.label(0) == "loud"
-    assert len(ui.events.spans(0)) == len(spans_before_0) + 1
-    assert [0.0, 0.1] in ui.events.spans(0)
-    assert ui.events.label(1) == "soft"
+    # default mapping starts at slot 1/F1 (slot 0/A is never auto-assigned)
+    assert ui.events.label(1) == "loud"
     assert len(ui.events.spans(1)) == len(spans_before_1) + 1
-    assert [1.0, 1.1] in ui.events.spans(1)
+    assert [0.0, 0.1] in ui.events.spans(1)
+    assert ui.events.label(2) == "soft"
+    assert len(ui.events.spans(2)) == len(spans_before_2) + 1
+    assert [1.0, 1.1] in ui.events.spans(2)
+
+
+def test_add_signal_malformed_sidecar_routes_to_on_error_instead_of_crashing(tmp_path, unloaded_ui):
+    """Finding #1 regression: a present-but-unparseable sidecar makes
+    classify_physio_file raise ValueError directly (no dialog involved), inside
+    _resolve_physio_filenames, called before run_busy's try/except exists.
+    add_signal_wrapper_busy must catch it and hand it to on_error."""
+    ui = unloaded_ui
+    tsv_path = _write_physio(tmp_path, "bvp", ["unix_timestamp", "bvp"], "fs", 4, [[0.0, 1.0]])
+    (tmp_path / "bvp.json").write_text("{not valid json", encoding="utf-8")  # corrupt the sidecar
+
+    errors = []
+    add_signal_wrapper_busy(ui, [tsv_path], errors.append)
+
+    assert len(errors) == 1
+    assert isinstance(errors[0], ValueError)
+    assert "sidecar" in str(errors[0]).lower()
