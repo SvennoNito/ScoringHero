@@ -9,9 +9,12 @@ import pytest
 
 from eeg.load_physio import (
     classify_physio_file,
+    default_signal_overrides,
     find_sampling_rate,
     load_physio_batch,
+    load_physio_batch_with_resolutions,
     parse_physio_events_file,
+    parse_physio_events_file_no_sidecar,
     parse_physio_file,
 )
 
@@ -239,3 +242,116 @@ def test_batch_interleaves_event_onsets_with_signal_on_shared_anchor(tmp_path):
     np.testing.assert_allclose(eeg_data[0], [0.0, 0.0, 1.0, 2.0, 3.0, 4.0])
     assert len(event_values) == 1
     np.testing.assert_allclose(event_values[0].onsets, [0.0, 1.0])
+
+
+def _write_no_sidecar(directory, name, rows):
+    """rows: list of lists of values (numbers or strings); no sidecar JSON at all."""
+    with gzip.open(directory / f"{name}.tsv.gz", "wt") as f:
+        for row in rows:
+            f.write("\t".join(str(v) for v in row) + "\n")
+    return str(directory / f"{name}.tsv.gz")
+
+
+def test_classify_physio_file_with_no_sidecar_at_all_is_unknown(tmp_path):
+    path = _write_no_sidecar(tmp_path, "orphan", [[0.0, 1.0], [0.25, 2.0]])
+    assert classify_physio_file(path) == "unknown"
+
+
+def test_default_signal_overrides_single_channel_uses_filename_stem(tmp_path):
+    path = _write_no_sidecar(tmp_path, "bvp_recording", [[0.0, 1.0], [0.25, 2.0]])
+    n_channels, names = default_signal_overrides(path)
+    assert n_channels == 1
+    assert names == ["bvp_recording"]
+
+
+def test_default_signal_overrides_multiple_channels_append_index(tmp_path):
+    path = _write_no_sidecar(tmp_path, "acc", [[0.0, 1.0, 2.0, 3.0]])
+    n_channels, names = default_signal_overrides(path)
+    assert n_channels == 3
+    assert names == ["acc_1", "acc_2", "acc_3"]
+
+
+def test_parse_physio_file_with_explicit_rate_and_names_skips_sidecar(tmp_path):
+    path = _write_no_sidecar(tmp_path, "bvp", [[0.0, 1.0], [0.25, 2.0], [0.5, 3.0]])
+    parsed = parse_physio_file(path, srate=4.0, channel_names=["bvp"])
+    assert parsed.srate == 4.0
+    assert parsed.channel_names == ["bvp"]
+    assert parsed.units == [""]
+    np.testing.assert_allclose(parsed.timestamps, [0.0, 0.25, 0.5])
+    np.testing.assert_allclose(parsed.data, [[1.0, 2.0, 3.0]])
+
+
+def test_parse_physio_events_file_no_sidecar_has_empty_levels_and_assumes_seconds(tmp_path):
+    path = _write_no_sidecar(tmp_path, "markers", [[5.0, "loud"], [35.0, "soft"]])
+    parsed = parse_physio_events_file_no_sidecar(path)
+    assert parsed.levels == {}
+    assert parsed.values == ["loud", "soft"]
+    np.testing.assert_allclose(parsed.timestamps, [5.0, 35.0])
+
+
+def test_load_physio_batch_raises_clear_error_for_unresolved_unknown_file(tmp_path):
+    path = _write_no_sidecar(tmp_path, "orphan", [[0.0, 1.0]])
+    with pytest.raises(ValueError, match="no sidecar JSON"):
+        load_physio_batch_with_resolutions([path], {})
+    with pytest.raises(ValueError, match="no sidecar JSON"):
+        load_physio_batch([path])
+
+
+def test_batch_with_resolutions_signal_override_imports_like_a_normal_signal_file(tmp_path):
+    path = _write_no_sidecar(
+        tmp_path, "bvp", [[0.0, 1.0], [0.25, 2.0], [0.5, 3.0], [0.75, 4.0]]
+    )
+    eeg_data, srate, names, units, event_values = load_physio_batch_with_resolutions(
+        [path], {path: ("signal", 4.0, ["bvp"])}
+    )
+    assert srate == 4
+    assert names == ["bvp"]
+    assert units == [""]
+    np.testing.assert_allclose(eeg_data[0], [1.0, 2.0, 3.0, 4.0])
+    assert event_values == []
+
+
+def test_batch_with_resolutions_event_override_falls_back_to_raw_value_label(tmp_path):
+    path = _write_no_sidecar(tmp_path, "markers", [[0.0, "loud"], [1.0, "soft"]])
+    eeg_data, srate, names, units, event_values = load_physio_batch_with_resolutions(
+        [path], {path: ("event",)}
+    )
+    assert srate is None
+    assert [e.value for e in event_values] == ["loud", "soft"]
+    assert [e.default_label for e in event_values] == ["loud", "soft"]
+
+
+def test_batch_with_resolutions_mixes_all_four_resolution_paths_in_one_aligned_batch(tmp_path):
+    # sidecar-Signal: anchor at t=0.0
+    sidecar_signal = _write_physio(
+        tmp_path, "sidecar_sig", ["unix_timestamp", "sig1"], {}, "fs", 4,
+        [[0.0, 1.0], [0.25, 2.0], [0.5, 3.0], [0.75, 4.0]],
+    )
+    # sidecar-Event
+    sidecar_event = _write_physio_event(
+        tmp_path, "sidecar_evt", "trial_type", [[0.25, "loud"]], levels={"loud": "Loud tone"},
+    )
+    # prompted-Signal (no sidecar at all): starts 0.25s later than anchor -> 1-sample pad at 4Hz
+    prompted_signal_path = _write_no_sidecar(
+        tmp_path, "prompted_sig", [[0.25, 10.0], [0.5, 20.0], [0.75, 30.0]]
+    )
+    # prompted-Event (no sidecar at all)
+    prompted_event_path = _write_no_sidecar(tmp_path, "prompted_evt", [[0.5, "soft"]])
+
+    resolutions = {
+        prompted_signal_path: ("signal", 4.0, ["sig2"]),
+        prompted_event_path: ("event",),
+    }
+    eeg_data, srate, names, units, event_values = load_physio_batch_with_resolutions(
+        [sidecar_signal, sidecar_event, prompted_signal_path, prompted_event_path], resolutions,
+    )
+    assert srate == 4
+    assert names == ["sig1", "sig2"]
+    assert eeg_data.shape == (2, 4)
+    np.testing.assert_allclose(eeg_data[0], [1.0, 2.0, 3.0, 4.0])
+    np.testing.assert_allclose(eeg_data[1], [0.0, 10.0, 20.0, 30.0])
+    by_value = {e.value: e for e in event_values}
+    assert by_value["loud"].default_label == "Loud tone"
+    np.testing.assert_allclose(by_value["loud"].onsets, [0.25])
+    assert by_value["soft"].default_label == "soft"
+    np.testing.assert_allclose(by_value["soft"].onsets, [0.5])

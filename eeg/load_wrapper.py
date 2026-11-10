@@ -8,8 +8,10 @@ from scoring_model.scoring import Scoring
 from widgets.resolveDialog import resolve_loaded
 from scoring_model.event_records import events_from_records
 from .datatypes import DATATYPES
-from .load_physio import load_physio_batch
+from .load_physio import classify_physio_file, default_signal_overrides, load_physio_batch_with_resolutions
 from .physio_event_assignment_dialog import assign_physio_events
+from .physio_signal_or_event_dialog import PhysioSignalOrEventDialog
+from .physio_signal_details_dialog import PhysioSignalDetailsDialog
 from .number_of_epochs import number_of_epochs
 from signal_processing.times_vector import times_vector
 from utilities.apply_tf_visibility import apply_tf_visibility
@@ -51,28 +53,76 @@ def _reset_for_new_recording(ui):
     ui.FilterWindow = None
 
 
+def _resolve_physio_ambiguities(ui, datatype, extra_files):
+    """For a physio batch, classify every file and prompt once per file with no
+    sidecar JSON at all: Signal-or-Event first, then (if Signal) sampling rate +
+    channel name(s) in one dialog, defaults from the file itself. Returns the
+    resolutions dict load_physio_batch_with_resolutions expects (empty if nothing is
+    ambiguous), or None if the user cancelled a prompt (the caller should abort the
+    load without raising).
+
+    Runs synchronously on the GUI thread, before any busy-indicator worker thread is
+    spawned: the dialogs it shows can't run anywhere else.
+    """
+    if datatype != "physio":
+        return {}
+
+    filenames = [f"{ui.filename}.tsv.gz", *(extra_files or [])]
+    resolutions = {}
+    for f in filenames:
+        if classify_physio_file(f) != "unknown":
+            continue
+
+        choice_dialog = PhysioSignalOrEventDialog(os.path.basename(f))
+        if not choice_dialog.exec():
+            return None
+
+        if choice_dialog.get_choice() == "event":
+            resolutions[f] = ("event",)
+            continue
+
+        _, default_names = default_signal_overrides(f)
+        details_dialog = PhysioSignalDetailsDialog(os.path.basename(f), default_names)
+        if not details_dialog.exec():
+            return None
+        srate = details_dialog.get_sampling_rate()
+        if srate is None or srate <= 0:
+            raise ValueError(
+                f"'{os.path.basename(f)}': enter a valid positive sampling rate."
+            )
+        resolutions[f] = ("signal", srate, details_dialog.get_channel_names())
+
+    return resolutions
+
+
 def load_wrapper(ui, datatype, extra_files=None):
     """Load at startup: reading the files blocks, building the displayed signal and
     the analysis data runs under the busy indicator."""
     _reset_for_new_recording(ui)
-    loaded = _load_heavy(ui, datatype, extra_files)
+    resolutions = _resolve_physio_ambiguities(ui, datatype, extra_files)
+    if resolutions is None:
+        return
+    loaded = _load_heavy(ui, datatype, extra_files, resolutions)
     _show_loaded(ui, loaded)
 
 
 def load_wrapper_busy(ui, datatype, extra_files, on_error):
     """Load with the heavy step off the GUI thread and a busy indicator on top."""
     _reset_for_new_recording(ui)
+    resolutions = _resolve_physio_ambiguities(ui, datatype, extra_files)
+    if resolutions is None:
+        return
     run_busy(ui, "Loading recording…",
-             lambda: _load_heavy(ui, datatype, extra_files),
+             lambda: _load_heavy(ui, datatype, extra_files, resolutions),
              lambda loaded: _show_loaded(ui, loaded), on_error)
 
 
-def _load_heavy(ui, datatype, extra_files):
+def _load_heavy(ui, datatype, extra_files, resolutions):
     """Pure-compute half of loading (no GUI objects). Returns the loaded ScoringHero file (None if there is none)."""
     if datatype == "physio":
         primary_path = f"{ui.filename}.tsv.gz"
-        ui.eeg_data, srate, channel_names, units, event_values = load_physio_batch(
-            [primary_path, *(extra_files or [])]
+        ui.eeg_data, srate, channel_names, units, event_values = load_physio_batch_with_resolutions(
+            [primary_path, *(extra_files or [])], resolutions
         )
         if srate is None:
             raise ValueError(
