@@ -7,7 +7,7 @@ Desktop tool for visually scoring sleep stages and events in EEG/PSG recordings.
 ### Signals
 
 **Recording**:
-An EEG/PSG file opened for scoring; contains one or more signals.
+A file or set of files opened for scoring; contains one or more signals.
 _Avoid_: EEG file, dataset
 
 **Signal**:
