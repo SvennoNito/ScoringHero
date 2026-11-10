@@ -1,5 +1,6 @@
 import os
 import numpy as np
+from config.channel_settings import append_channels
 from config.write_configuration import write_configuration
 from config.load_configuration import load_configuration
 from scoring.scoring_import_comparison import clear_comparison
@@ -8,13 +9,19 @@ from scoring_model.scoring import Scoring
 from widgets.resolveDialog import resolve_loaded
 from scoring_model.event_records import events_from_records
 from .datatypes import DATATYPES
-from .load_physio import classify_physio_file, default_signal_overrides, load_physio_batch_with_resolutions
+from .load_physio import (
+    add_physio_batch_with_resolutions,
+    classify_physio_file,
+    default_signal_overrides,
+    load_physio_batch_with_resolutions,
+)
 from .physio_event_assignment_dialog import assign_physio_events
 from .physio_signal_or_event_dialog import PhysioSignalOrEventDialog
 from .physio_signal_details_dialog import PhysioSignalDetailsDialog
 from .number_of_epochs import number_of_epochs
 from signal_processing.times_vector import times_vector
 from utilities.apply_tf_visibility import apply_tf_visibility
+from utilities.channel_index import rebuild_channel_index
 from utilities.enable_recording_ui import enable_recording_ui
 from utilities.refresh_gui import _update_export_menu_state
 from utilities.busy_indicator import run_busy
@@ -68,6 +75,20 @@ def _resolve_physio_ambiguities(ui, datatype, extra_files):
         return {}
 
     filenames = [f"{ui.filename}.tsv.gz", *(extra_files or [])]
+    return _resolve_physio_filenames(filenames)
+
+
+def _resolve_physio_filenames(filenames):
+    """Shared per-file Signal-or-Event + rate/names prompt loop for a batch of physio
+    filenames with no sidecar JSON at all (classify_physio_file returns "unknown" for
+    these): used both by Load signal's physio path (_resolve_physio_ambiguities, above)
+    and by Add signal (add_signal_wrapper_busy, below). Returns the resolutions dict
+    load_physio_batch_with_resolutions/add_physio_batch_with_resolutions expect (empty
+    if nothing is ambiguous), or None if the user cancelled a prompt.
+
+    Runs synchronously on the GUI thread, before any busy-indicator worker thread is
+    spawned: the dialogs it shows can't run anywhere else.
+    """
     resolutions = {}
     for f in filenames:
         if classify_physio_file(f) != "unknown":
@@ -198,3 +219,50 @@ def _show_loaded(ui, loaded):
         enable_recording_ui(ui)
 
     settings_changed(ui, shown)
+
+
+def add_signal_wrapper_busy(ui, filenames, on_error):
+    """Add a physio Signal/Event batch onto the already-open recording ("Add
+    signal..."): classify and resolve ambiguity on the GUI thread (same per-file
+    prompts as Load signal's physio path), then append under the busy indicator. The
+    open recording's own file identity (ui.filename) is untouched; unlike Load signal,
+    an Event-only batch is accepted."""
+    resolutions = _resolve_physio_filenames(filenames)
+    if resolutions is None:
+        return
+    run_busy(ui, "Adding signal…",
+             lambda: _add_signal_heavy(ui, filenames, resolutions),
+             lambda result: _show_added(ui, result), on_error)
+
+
+def _add_signal_heavy(ui, filenames, resolutions):
+    """Pure-compute half of adding (no GUI objects, runs on a worker thread). Returns
+    (eeg_data, srate, new_channel_names, new_units, event_values)."""
+    return add_physio_batch_with_resolutions(
+        filenames, resolutions, ui.eeg_data, ui.config[0]["Sampling_rate_hz"]
+    )
+
+
+def _show_added(ui, result):
+    """GUI-thread half of adding: apply the appended eeg_data/channels/rate (if the
+    batch had a Signal file; a resampled-up existing recording invalidates any loaded
+    overlay signal and the cached filter window, same reasoning as a fresh load) and
+    assign the batch's Event values into the already-open recording's ui.events, then
+    rebuild the displayed signal and analysis data."""
+    eeg_data, srate, new_channel_names, new_units, event_values = result
+    epoch_length_s = ui.config[0]["Epoch_length_s"]
+
+    if new_channel_names:
+        ui.eeg_data = eeg_data
+        ui.config[0]["Sampling_rate_hz"] = srate
+        ui.config[1] = append_channels(ui.config[1], new_channel_names, new_units)
+        rebuild_channel_index(ui)
+        ui.signal_names = ui.signal_names + new_channel_names
+        ui.numepo = number_of_epochs(ui.eeg_data.shape[1], srate, epoch_length_s)
+        ui.EpochCounter.set_total(ui.numepo)
+        times_vector(ui)
+        drop_overlay_signal(ui)
+        ui.FilterWindow = None
+
+    assign_physio_events(ui, event_values, epoch_length_s)
+    settings_changed(ui, lambda: apply_tf_visibility(ui))

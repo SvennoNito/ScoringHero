@@ -376,21 +376,24 @@ def _merge_event_values(parsed_events, anchor):
     return [EventValue(value, label_by_value[value], onsets_by_value[value]) for value in order]
 
 
-def _align_physio_batch(parsed_signal, parsed_events):
+def _align_physio_batch(parsed_signal, parsed_events, srate=None):
     """Align already-parsed Signal/Event files into one recording: each Signal file is
-    resampled to the batch's highest native rate, aligned on the shared absolute
-    unix_timestamp/onset column (the earliest timestamp across the whole batch, Signal
-    and Event files alike, lands at sample 0 / time 0), and zero-padded to the batch's
-    longest resulting channel. Returns (eeg_data, srate, channel_names, units,
-    event_values), matching load_physio_batch's return shape."""
+    resampled to `srate` (the batch's own highest native rate if srate is None, matching
+    load_physio_batch's behavior), aligned on the shared absolute unix_timestamp/onset
+    column (the earliest timestamp across the whole batch, Signal and Event files
+    alike, lands at sample 0 / time 0), and zero-padded to the batch's longest
+    resulting channel. Returns (eeg_data, srate, channel_names, units, event_values),
+    matching load_physio_batch's return shape. A caller appending onto an
+    already-open recording (see add_physio_batch_with_resolutions) passes an explicit
+    `srate` so every Signal file lands on the same rate as the open recording."""
     anchor = min(p.timestamps[0] for p in (*parsed_signal, *parsed_events))
 
     if parsed_signal:
-        srate = int(round(max(p.srate for p in parsed_signal)))
+        target_srate = srate if srate is not None else int(round(max(p.srate for p in parsed_signal)))
         aligned = []
         for p in parsed_signal:
-            data = resample_to_rate(p.data, p.srate, srate)
-            offset = int(round((p.timestamps[0] - anchor) * srate))
+            data = resample_to_rate(p.data, p.srate, target_srate)
+            offset = int(round((p.timestamps[0] - anchor) * target_srate))
             if offset > 0:
                 data = np.pad(data, ((0, 0), (offset, 0)), mode="constant")
             aligned.append(data)
@@ -407,6 +410,7 @@ def _align_physio_batch(parsed_signal, parsed_events):
             units.extend(p.units)
 
         eeg_data = np.vstack(channels)
+        srate = target_srate
     else:
         srate = None
         eeg_data = np.zeros((0, 0))
@@ -416,13 +420,13 @@ def _align_physio_batch(parsed_signal, parsed_events):
     return eeg_data, srate, channel_names, units, event_values
 
 
-def load_physio_batch_with_resolutions(filenames, resolutions):
-    """Like load_physio_batch, but `resolutions` resolves ambiguity for sidecar-less
-    files (classify_physio_file returns "unknown" for these): a dict mapping such a
-    filename to ("signal", srate, channel_names) or ("event",). Every other filename is
-    classified and parsed from its sidecar exactly as load_physio_batch does. Raises
-    ValueError if a sidecar-less filename has no entry in `resolutions`.
-    """
+def _parse_physio_filenames(filenames, resolutions):
+    """Classify and parse every filename into (parsed_signal, parsed_events):
+    `resolutions` resolves ambiguity for sidecar-less files (classify_physio_file
+    returns "unknown" for these), mapping such a filename to ("signal", srate,
+    channel_names) or ("event",). Every other filename is classified and parsed from
+    its sidecar. Raises ValueError if a sidecar-less filename has no entry in
+    `resolutions`."""
     if not filenames:
         raise ValueError("No physio files to load")
 
@@ -451,7 +455,65 @@ def load_physio_batch_with_resolutions(filenames, resolutions):
                 f"'{os.path.basename(f)}' has no sidecar JSON and no resolution was supplied"
             )
 
+    return parsed_signal, parsed_events
+
+
+def load_physio_batch_with_resolutions(filenames, resolutions):
+    """Like load_physio_batch, but `resolutions` resolves ambiguity for sidecar-less
+    files (classify_physio_file returns "unknown" for these): a dict mapping such a
+    filename to ("signal", srate, channel_names) or ("event",). Every other filename is
+    classified and parsed from its sidecar exactly as load_physio_batch does. Raises
+    ValueError if a sidecar-less filename has no entry in `resolutions`.
+    """
+    parsed_signal, parsed_events = _parse_physio_filenames(filenames, resolutions)
     return _align_physio_batch(parsed_signal, parsed_events)
+
+
+def add_physio_batch_with_resolutions(filenames, resolutions, existing_data, existing_srate):
+    """Like load_physio_batch_with_resolutions, but appends the batch onto an
+    already-open recording (existing_data: channels x samples; existing_srate: its
+    current rate) instead of building a new recording. Unlike
+    load_physio_batch_with_resolutions, a batch with no Signal file (Event-only) is
+    accepted: existing_data/existing_srate pass through untouched and only
+    event_values is populated.
+
+    Rate reconciliation: whichever of existing_srate and the incoming batch's own
+    highest native rate is lower gets resampled up to match the higher (target_srate).
+    The incoming batch is aligned exactly as _align_physio_batch always aligns a batch
+    (on its own shared timestamp anchor); the result is then glued onto existing_data
+    from the open recording's own sample 0, with no shift.
+
+    Scoped to equal resulting length only (see ticket #114 for truncate/extend
+    handling): raises ValueError if the incoming batch's resulting length at
+    target_srate does not match existing_data's resulting length at target_srate.
+
+    Returns (combined_eeg_data, target_srate, new_channel_names, new_units,
+    event_values); new_channel_names/new_units are empty for an Event-only batch.
+    """
+    parsed_signal, parsed_events = _parse_physio_filenames(filenames, resolutions)
+
+    if not parsed_signal:
+        _, _, _, _, event_values = _align_physio_batch(parsed_signal, parsed_events)
+        return existing_data, existing_srate, [], [], event_values
+
+    incoming_native_max = int(round(max(p.srate for p in parsed_signal)))
+    target_srate = max(existing_srate, incoming_native_max)
+    resampled_existing = resample_to_rate(existing_data, existing_srate, target_srate)
+
+    new_data, _, new_channel_names, new_units, event_values = _align_physio_batch(
+        parsed_signal, parsed_events, srate=target_srate
+    )
+
+    if new_data.shape[1] != resampled_existing.shape[1]:
+        raise ValueError(
+            f"The new signal(s) resolve to {new_data.shape[1]} samples at {target_srate} Hz, "
+            f"but the open recording resolves to {resampled_existing.shape[1]} samples at that "
+            "rate. Adding signals of a different resulting length is not yet supported: use "
+            "equal-length batches."
+        )
+
+    combined_data = np.vstack([resampled_existing, new_data])
+    return combined_data, target_srate, new_channel_names, new_units, event_values
 
 
 def load_physio_batch(filenames):

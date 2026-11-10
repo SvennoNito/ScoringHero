@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from eeg.load_physio import (
+    add_physio_batch_with_resolutions,
     classify_physio_file,
     default_signal_overrides,
     find_sampling_rate,
@@ -355,3 +356,74 @@ def test_batch_with_resolutions_mixes_all_four_resolution_paths_in_one_aligned_b
     np.testing.assert_allclose(by_value["loud"].onsets, [0.25])
     assert by_value["soft"].default_label == "soft"
     np.testing.assert_allclose(by_value["soft"].onsets, [0.5])
+
+
+def test_add_batch_appends_new_channel_when_rates_match(tmp_path):
+    existing_data = np.array([[1.0, 2.0, 3.0, 4.0]])
+    path = _write_physio(
+        tmp_path, "acc", ["unix_timestamp", "acc"], {}, "fs", 4,
+        [[0.0, 10.0], [0.25, 20.0], [0.5, 30.0], [0.75, 40.0]],
+    )
+    combined, srate, names, units, event_values = add_physio_batch_with_resolutions(
+        [path], {}, existing_data, 4,
+    )
+    assert srate == 4
+    assert names == ["acc"]
+    assert units == [""]
+    assert event_values == []
+    assert combined.shape == (2, 4)
+    np.testing.assert_allclose(combined[0], [1.0, 2.0, 3.0, 4.0])
+    np.testing.assert_allclose(combined[1], [10.0, 20.0, 30.0, 40.0])
+
+
+def test_add_batch_resamples_incoming_up_to_the_open_recordings_higher_rate(tmp_path):
+    existing_data = np.array([[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]])
+    path = _write_physio(
+        tmp_path, "acc", ["unix_timestamp", "acc"], {}, "fs", 4,
+        [[0.0, 10.0], [0.25, 20.0], [0.5, 30.0], [0.75, 40.0]],
+    )
+    combined, srate, names, units, event_values = add_physio_batch_with_resolutions(
+        [path], {}, existing_data, 8,
+    )
+    assert srate == 8
+    assert combined.shape == (2, 8)
+    np.testing.assert_allclose(combined[0], existing_data[0])  # existing untouched
+
+
+def test_add_batch_resamples_the_open_recording_up_when_incoming_native_rate_is_higher(tmp_path):
+    existing_data = np.array([[1.0, 2.0, 3.0, 4.0]])  # 1 s at 4 Hz
+    path = _write_physio(
+        tmp_path, "acc", ["unix_timestamp", "acc"], {}, "fs", 8,
+        [[i * 0.125, (i + 1) * 10.0] for i in range(8)],
+    )
+    combined, srate, names, units, event_values = add_physio_batch_with_resolutions(
+        [path], {}, existing_data, 4,
+    )
+    assert srate == 8
+    assert combined.shape == (2, 8)  # existing resampled 4 Hz -> 8 Hz
+    np.testing.assert_allclose(combined[1], [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0])
+
+
+def test_add_batch_raises_a_clear_error_on_resulting_length_mismatch(tmp_path):
+    existing_data = np.array([[1.0, 2.0, 3.0, 4.0]])  # 4 samples at 4 Hz
+    path = _write_physio(
+        tmp_path, "acc", ["unix_timestamp", "acc"], {}, "fs", 4,
+        [[0.0, 10.0], [0.25, 20.0], [0.5, 30.0]],  # only 3 samples
+    )
+    with pytest.raises(ValueError, match="not yet supported"):
+        add_physio_batch_with_resolutions([path], {}, existing_data, 4)
+
+
+def test_add_batch_event_only_batch_leaves_existing_data_and_rate_untouched(tmp_path):
+    existing_data = np.array([[1.0, 2.0, 3.0, 4.0, 5.0]])
+    path = _write_physio_event(
+        tmp_path, "markers", "trial_type", [[0.0, "loud"], [1.0, "soft"]],
+    )
+    combined, srate, names, units, event_values = add_physio_batch_with_resolutions(
+        [path], {}, existing_data, 10,
+    )
+    assert combined is existing_data
+    assert srate == 10
+    assert names == []
+    assert units == []
+    assert [e.value for e in event_values] == ["loud", "soft"]

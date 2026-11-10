@@ -40,6 +40,7 @@ from eeg.eeg_import_overlay import import_overlay_signal, remove_overlay_signal
 from utilities.overlay_state import toggle_show_overlay, set_analysis_source
 # from autoscoring.score_yasa import score_yasa
 from eeg.eeg_import_window import eeg_import_window
+from eeg.add_signal_import_window import add_signal_import_window
 from help.open_help_selection_box import open_help_selection_box
 from paint_event.rectangle_events import event_hotkey, erase_events_in_rectangles
 from scoring_model.events import N_SLOTS
@@ -152,6 +153,12 @@ def setup_ui(ui, MainWindow):
     ui.action_load_physio.setObjectName("action_load_physio")
     ui.action_load_physio.triggered.connect(lambda: eeg_import_window(ui, MainWindow, datatype="physio"))
     ui.submenu_load_eeg.addAction(ui.action_load_physio)
+
+    ui.action_add_signal = QAction("Add signal...", ui)
+    ui.action_add_signal.setObjectName("action_add_signal")
+    ui.action_add_signal.triggered.connect(lambda: add_signal_import_window(ui))
+    ui.menu_file.addAction(ui.action_add_signal)
+    ui.action_add_signal.setEnabled(False)
 
 
     ui.submenu_scoring = QMenu("Load Scoring", ui.menu_file)

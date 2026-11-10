@@ -4,6 +4,7 @@ def enable_recording_ui(ui):
                  ui.menu_utils, ui.menu_autoscore, ui.menu_config):
         menu.setEnabled(True)
     for control in (ui.EpochCounter, ui.tool_nextunscored, ui.tool_nextuncertain,
-                    ui.tool_nexttransition, ui.tool_nextevent, ui.tool_nexthuman):
+                    ui.tool_nexttransition, ui.tool_nextevent, ui.tool_nexthuman,
+                    ui.action_add_signal):
         control.setEnabled(True)
     ui.HypnogramSlider.enable_slider()

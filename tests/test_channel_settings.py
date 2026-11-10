@@ -4,6 +4,7 @@ channel template merge, derived channels and renaming."""
 import pytest
 
 from config.channel_settings import (
+    append_channels,
     complete_channels,
     default_channels,
     derive_channel,
@@ -252,3 +253,29 @@ def test_template_matches_by_name_and_channels_keep_their_file_signal():
     template.append(dict(derive_channel(template, "C3", "M2"), Signal_index=7))
     channels = merge_template(default_channels(2, ["C3", "M2"]), template)
     assert [(c["Channel_name"], c["Signal_index"]) for c in channels] == [("C3", 0), ("M2", 1), ("C3*", 0)]
+
+
+def test_append_channels_continues_signal_index_after_existing():
+    channels = default_channels(2, ["C3", "C4"])
+    appended = append_channels(channels, ["ACC_1", "ACC_2"])
+    assert [c["Signal_index"] for c in appended] == [0, 1, 2, 3]
+    assert [c["Channel_name"] for c in appended] == ["C3", "C4", "ACC_1", "ACC_2"]
+
+
+def test_append_channels_keeps_existing_channels_untouched():
+    channels = default_channels(2, ["C3", "C4"])
+    before = [dict(c) for c in channels]
+    appended = append_channels(channels, ["ACC"])
+    assert appended[:2] == before
+
+
+def test_append_channels_renames_a_new_channel_sharing_an_existing_name():
+    channels = default_channels(2, ["C3", "C4"])
+    appended = append_channels(channels, ["C3"])
+    assert [c["Channel_name"] for c in appended] == ["C3", "C4", "C3*"]
+
+
+def test_append_channels_uses_given_units_for_scaling_defaults():
+    channels = default_channels(2, ["C3", "C4"], ["uV", "uV"])
+    appended = append_channels(channels, ["ACC"], ["g"])
+    assert appended[2]["Subtract_median"] is True
