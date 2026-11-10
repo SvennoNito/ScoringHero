@@ -7,6 +7,11 @@ into one recording. Signal files are aligned on their shared absolute unix_times
 column, resampled to the batch's highest native rate, and zero-padded to the batch's
 longest resulting channel; Event files contribute onset times (seconds, relative to the
 same shared anchor) for every distinct value found in their categorical column.
+
+A .tsv.gz file with no sidecar JSON at all is genuinely ambiguous (classify_physio_file
+returns "unknown" for it); resolving that ambiguity means asking the user, which needs
+Qt and so doesn't belong in this module. load_physio_batch_with_resolutions lets a
+Qt-aware caller supply the answer per file (see eeg.load_wrapper).
 """
 
 import gzip
@@ -120,15 +125,18 @@ def _sidecar_path(tsv_gz_path):
     return os.path.splitext(tsv_gz_path)[0] + ".json"
 
 
-def _read_sidecar(tsv_gz_path):
-    """Read and validate the sidecar JSON next to a .tsv.gz file. Raises ValueError with
-    a clear message on a missing, unparseable, or non-object sidecar."""
+def filename_stem(tsv_gz_path):
+    """Basename of a .tsv.gz path with the extension stripped (used to default a
+    sidecar-less Signal file's channel name(s))."""
     name = os.path.basename(tsv_gz_path)
-    sidecar_path = _sidecar_path(tsv_gz_path)
-    if not os.path.exists(sidecar_path):
-        raise ValueError(
-            f"Missing sidecar JSON for '{name}' (expected '{os.path.basename(sidecar_path)}')"
-        )
+    if name.lower().endswith(".tsv.gz"):
+        return name[: -len(".tsv.gz")]
+    return os.path.splitext(name)[0]
+
+
+def _parse_sidecar_json(tsv_gz_path, sidecar_path):
+    """Read+validate a sidecar JSON file that is known to exist. Raises ValueError with
+    a clear message if it's unparseable or not a JSON object."""
     try:
         with open(sidecar_path, "r", encoding="utf-8") as f:
             sidecar = json.load(f)
@@ -139,12 +147,38 @@ def _read_sidecar(tsv_gz_path):
     return sidecar
 
 
+def _read_sidecar_if_exists(tsv_gz_path):
+    """Read and validate the sidecar JSON next to a .tsv.gz file. Returns None if no
+    sidecar file exists at all (the genuinely ambiguous case); raises ValueError with a
+    clear message if one exists but is unparseable or not a JSON object."""
+    sidecar_path = _sidecar_path(tsv_gz_path)
+    if not os.path.exists(sidecar_path):
+        return None
+    return _parse_sidecar_json(tsv_gz_path, sidecar_path)
+
+
+def _read_sidecar(tsv_gz_path):
+    """Read and validate the sidecar JSON next to a .tsv.gz file. Raises ValueError with
+    a clear message on a missing, unparseable, or non-object sidecar."""
+    sidecar = _read_sidecar_if_exists(tsv_gz_path)
+    if sidecar is None:
+        name = os.path.basename(tsv_gz_path)
+        sidecar_path = _sidecar_path(tsv_gz_path)
+        raise ValueError(
+            f"Missing sidecar JSON for '{name}' (expected '{os.path.basename(sidecar_path)}')"
+        )
+    return sidecar
+
+
 def classify_physio_file(tsv_gz_path):
     """Return "signal" or "event" for a .tsv.gz file from its sidecar JSON: a recognized
     sampling-rate key makes it a Signal; no rate key but an `onset` + one categorical
-    column makes it an Event. Raises ValueError (missing/unparseable sidecar, or neither
-    shape recognized) otherwise."""
-    sidecar = _read_sidecar(tsv_gz_path)
+    column makes it an Event. Returns "unknown" if there's no sidecar JSON at all (the
+    caller must resolve this, e.g. by asking the user). Raises ValueError if a sidecar
+    exists but is unparseable, or recognizes neither shape."""
+    sidecar = _read_sidecar_if_exists(tsv_gz_path)
+    if sidecar is None:
+        return "unknown"
     try:
         find_sampling_rate(sidecar)
         return "signal"
@@ -155,13 +189,78 @@ def classify_physio_file(tsv_gz_path):
         raise
 
 
-def parse_physio_file(tsv_gz_path):
-    """Parse one Signal .tsv.gz file and its sidecar .json into a ParsedPhysioFile.
-
-    Raises ValueError with a clear message on a missing, unparseable, or unrecognized
-    sidecar, or a column-count mismatch between the sidecar and the data.
-    """
+def peek_column_count(tsv_gz_path):
+    """Number of tab-separated columns in a .tsv.gz file's first data row, read without
+    any sidecar (used to default a sidecar-less Signal file's channel count)."""
     name = os.path.basename(tsv_gz_path)
+    try:
+        with gzip.open(tsv_gz_path, "rt") as f:
+            for line in f:
+                if line.strip():
+                    return len(line.rstrip("\n").split("\t"))
+    except OSError as e:
+        raise ValueError(f"Could not read '{name}': {e}") from e
+    raise ValueError(f"'{name}' has no data rows")
+
+
+def default_signal_overrides(tsv_gz_path):
+    """Default (n_channels, channel_names) for a sidecar-less Signal file: channel count
+    is the file's own column count minus the timestamp column; names are the filename
+    stem for one channel, or stem_1.._N for N channels."""
+    n_channels = peek_column_count(tsv_gz_path) - 1
+    stem = filename_stem(tsv_gz_path)
+    if n_channels <= 1:
+        return n_channels, [stem]
+    return n_channels, [f"{stem}_{i}" for i in range(1, n_channels + 1)]
+
+
+def _read_numeric_rows(tsv_gz_path, n_columns):
+    """Read a .tsv.gz file's tab-separated numeric rows as an (n_rows x n_columns)
+    array. Raises ValueError with a clear message if the file can't be read or its
+    column count doesn't match `n_columns`."""
+    name = os.path.basename(tsv_gz_path)
+    try:
+        with gzip.open(tsv_gz_path, "rt") as f:
+            raw = np.loadtxt(f, delimiter="\t")
+    except OSError as e:
+        raise ValueError(f"Could not read '{name}': {e}") from e
+    if raw.ndim == 1:
+        raw = raw.reshape(1, -1)
+    if raw.shape[1] != n_columns:
+        raise ValueError(f"'{name}' has {raw.shape[1]} columns, but expected {n_columns}")
+    return raw
+
+
+def _read_text_rows(tsv_gz_path):
+    """Read a .tsv.gz file's lines as tab-split string rows (used for Event files,
+    whose second column is categorical, not numeric)."""
+    name = os.path.basename(tsv_gz_path)
+    try:
+        with gzip.open(tsv_gz_path, "rt") as f:
+            return [line.rstrip("\n").split("\t") for line in f if line.strip()]
+    except OSError as e:
+        raise ValueError(f"Could not read '{name}': {e}") from e
+
+
+def parse_physio_file(tsv_gz_path, srate=None, channel_names=None):
+    """Parse one Signal .tsv.gz file into a ParsedPhysioFile.
+
+    With no overrides, reads the sidecar .json next to it (raising ValueError with a
+    clear message on a missing, unparseable, or unrecognized sidecar, or a column-count
+    mismatch between the sidecar and the data). If `srate` and `channel_names` are both
+    given, the sidecar is skipped entirely: used for a file with no sidecar JSON, where
+    the user supplied these directly (channel units are then unknown/empty, and the
+    timestamp column is assumed already in seconds, matching _column_scale's
+    no-Units-declared default).
+    """
+    if srate is not None and channel_names is not None:
+        channel_names = list(channel_names)
+        raw = _read_numeric_rows(tsv_gz_path, len(channel_names) + 1)
+        timestamps = raw[:, 0]
+        data = np.ascontiguousarray(raw[:, 1:].T)
+        channel_units = [""] * len(channel_names)
+        return ParsedPhysioFile(tsv_gz_path, channel_names, channel_units, srate, timestamps, data)
+
     sidecar_path = _sidecar_path(tsv_gz_path)
     sidecar = _read_sidecar(tsv_gz_path)
     srate = find_sampling_rate(sidecar)
@@ -180,17 +279,7 @@ def parse_physio_file(tsv_gz_path):
     units_map = sidecar.get("Units", {}) or {}
     channel_units = [units_map.get(name_, "") for name_ in channel_names]
 
-    try:
-        with gzip.open(tsv_gz_path, "rt") as f:
-            raw = np.loadtxt(f, delimiter="\t")
-    except OSError as e:
-        raise ValueError(f"Could not read '{name}': {e}") from e
-    if raw.ndim == 1:
-        raw = raw.reshape(1, -1)
-    if raw.shape[1] != len(columns):
-        raise ValueError(
-            f"'{name}' has {raw.shape[1]} columns, but sidecar declares {len(columns)}"
-        )
+    raw = _read_numeric_rows(tsv_gz_path, len(columns))
 
     scale = _column_scale(TIMESTAMP_COLUMN, units_map)
     timestamps = raw[:, 0] * scale
@@ -206,7 +295,6 @@ def parse_physio_events_file(tsv_gz_path):
     Raises ValueError with a clear message on a missing/unparseable sidecar, a sidecar
     that isn't the recognized Event shape, or a column-count mismatch with the data.
     """
-    name = os.path.basename(tsv_gz_path)
     sidecar_path = _sidecar_path(tsv_gz_path)
     sidecar = _read_sidecar(tsv_gz_path)
 
@@ -219,11 +307,8 @@ def parse_physio_events_file(tsv_gz_path):
     units_map = sidecar.get("Units", {}) or {}
     levels = {str(k): v for k, v in (sidecar.get("Levels", {}) or {}).items()}
 
-    try:
-        with gzip.open(tsv_gz_path, "rt") as f:
-            rows = [line.rstrip("\n").split("\t") for line in f if line.strip()]
-    except OSError as e:
-        raise ValueError(f"Could not read '{name}': {e}") from e
+    rows = _read_text_rows(tsv_gz_path)
+    name = os.path.basename(tsv_gz_path)
     for row in rows:
         if len(row) != len(columns):
             raise ValueError(
@@ -235,6 +320,22 @@ def parse_physio_events_file(tsv_gz_path):
     values = [row[1] for row in rows]
 
     return ParsedPhysioEvents(tsv_gz_path, timestamps, values, levels)
+
+
+def parse_physio_events_file_no_sidecar(tsv_gz_path):
+    """Parse a .tsv.gz file with no sidecar JSON as an Event file: exactly two columns
+    (onset, categorical value), onset assumed already in seconds (no Units declaration
+    available, matching _column_scale's default), and no Levels descriptions (every
+    value's default label falls back to the raw value, via _merge_event_values)."""
+    name = os.path.basename(tsv_gz_path)
+    rows = _read_text_rows(tsv_gz_path)
+    for row in rows:
+        if len(row) != 2:
+            raise ValueError(f"'{name}' has {len(row)} columns, but expected 2 (onset, value)")
+
+    timestamps = np.array([float(row[0]) for row in rows], dtype=float)
+    values = [row[1] for row in rows]
+    return ParsedPhysioEvents(tsv_gz_path, timestamps, values, {})
 
 
 def _merge_event_values(parsed_events, anchor):
@@ -255,24 +356,13 @@ def _merge_event_values(parsed_events, anchor):
     return [EventValue(value, label_by_value[value], onsets_by_value[value]) for value in order]
 
 
-def load_physio_batch(filenames):
-    """Parse and align a batch of physio .tsv.gz files into one recording.
-
-    Each Signal file is resampled to the batch's highest native rate, aligned on the
-    shared absolute unix_timestamp/onset column (the earliest timestamp across the whole
-    batch, Signal and Event files alike, lands at sample 0 / time 0), and zero-padded to
-    the batch's longest resulting channel. Returns (eeg_data, srate, channel_names,
-    units, event_values): eeg_data/srate/channel_names/units are empty/None if the batch
-    has no Signal file; event_values is the batch's merged EventValue list (empty if the
-    batch has no Event file). Signal/Event classification and slot assignment for the
-    Event values are the caller's job.
-    """
-    if not filenames:
-        raise ValueError("No physio files to load")
-
-    kinds = [classify_physio_file(f) for f in filenames]
-    parsed_signal = [parse_physio_file(f) for f, kind in zip(filenames, kinds) if kind == "signal"]
-    parsed_events = [parse_physio_events_file(f) for f, kind in zip(filenames, kinds) if kind == "event"]
+def _align_physio_batch(parsed_signal, parsed_events):
+    """Align already-parsed Signal/Event files into one recording: each Signal file is
+    resampled to the batch's highest native rate, aligned on the shared absolute
+    unix_timestamp/onset column (the earliest timestamp across the whole batch, Signal
+    and Event files alike, lands at sample 0 / time 0), and zero-padded to the batch's
+    longest resulting channel. Returns (eeg_data, srate, channel_names, units,
+    event_values), matching load_physio_batch's return shape."""
     anchor = min(p.timestamps[0] for p in (*parsed_signal, *parsed_events))
 
     if parsed_signal:
@@ -304,6 +394,60 @@ def load_physio_batch(filenames):
 
     event_values = _merge_event_values(parsed_events, anchor)
     return eeg_data, srate, channel_names, units, event_values
+
+
+def load_physio_batch_with_resolutions(filenames, resolutions):
+    """Like load_physio_batch, but `resolutions` resolves ambiguity for sidecar-less
+    files (classify_physio_file returns "unknown" for these): a dict mapping such a
+    filename to ("signal", srate, channel_names) or ("event",). Every other filename is
+    classified and parsed from its sidecar exactly as load_physio_batch does. Raises
+    ValueError if a sidecar-less filename has no entry in `resolutions`.
+    """
+    if not filenames:
+        raise ValueError("No physio files to load")
+
+    parsed_signal = []
+    parsed_events = []
+    for f in filenames:
+        resolution = resolutions.get(f)
+        if resolution is not None:
+            kind = resolution[0]
+            if kind == "signal":
+                _, srate, channel_names = resolution
+                parsed_signal.append(parse_physio_file(f, srate=srate, channel_names=channel_names))
+            elif kind == "event":
+                parsed_events.append(parse_physio_events_file_no_sidecar(f))
+            else:
+                raise ValueError(f"Unrecognized resolution kind for '{os.path.basename(f)}': {kind!r}")
+            continue
+
+        kind = classify_physio_file(f)
+        if kind == "signal":
+            parsed_signal.append(parse_physio_file(f))
+        elif kind == "event":
+            parsed_events.append(parse_physio_events_file(f))
+        else:
+            raise ValueError(
+                f"'{os.path.basename(f)}' has no sidecar JSON and no resolution was supplied"
+            )
+
+    return _align_physio_batch(parsed_signal, parsed_events)
+
+
+def load_physio_batch(filenames):
+    """Parse and align a batch of physio .tsv.gz files into one recording.
+
+    Each Signal file is resampled to the batch's highest native rate, aligned on the
+    shared absolute unix_timestamp/onset column (the earliest timestamp across the whole
+    batch, Signal and Event files alike, lands at sample 0 / time 0), and zero-padded to
+    the batch's longest resulting channel. Returns (eeg_data, srate, channel_names,
+    units, event_values): eeg_data/srate/channel_names/units are empty/None if the batch
+    has no Signal file; event_values is the batch's merged EventValue list (empty if the
+    batch has no Event file). Signal/Event classification and slot assignment for the
+    Event values are the caller's job. Raises ValueError if any file has no sidecar JSON
+    at all (see load_physio_batch_with_resolutions for resolving that ambiguity).
+    """
+    return load_physio_batch_with_resolutions(filenames, {})
 
 
 def load_physio(filename_prefix):
