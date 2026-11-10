@@ -29,6 +29,6 @@ uv run --python 3.13 --extra build-win python -m nuitka ^
     --include-module=PySide6.QtSvg ^
     --include-qt-plugins=imageformats,iconengines ^
     --include-data-files=./spectral.txt=spectral.txt ^
-    --output-filename=scoringhero_windows.exe ^
+    --output-filename=scoringhero_windows-lite.exe ^
     --output-dir=dist ^
     scoringhero.py

@@ -29,7 +29,7 @@ jobs:
         ARCH=${{ matrix.arch }}
         echo "VENV_PATH=.venv_${ARCH}" >> $GITHUB_ENV
         echo "FINAL_FILE_NAME=scoringhero_${ARCH}" >> $GITHUB_ENV
-        echo "ASSET_NAME=scoringhero_mac_${ARCH}" >> $GITHUB_ENV
+        echo "ASSET_NAME=scoringhero_mac_${ARCH}-lite" >> $GITHUB_ENV
 
     - name: Create venv and install dependencies
       run: |
