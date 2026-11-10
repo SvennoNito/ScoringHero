@@ -44,3 +44,10 @@ def test_ctrl_f_opens_filter_settings(loaded_ui):
     action.trigger()
     assert loaded_ui.FilterWindow.isVisible()
     loaded_ui.FilterWindow.close()
+
+
+def test_file_menu_has_load_signal_submenu_with_physio_action(loaded_ui):
+    file_menu = _menus(loaded_ui)["File"]
+    load_signal = {a.text(): a.menu() for a in file_menu.actions() if a.menu()}["Load signal"]
+    assert "Load physiological signal (.tsv.gz)" in _items(load_signal)
+    assert loaded_ui.action_load_physio.objectName() == "action_load_physio"

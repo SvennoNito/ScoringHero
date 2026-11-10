@@ -16,7 +16,11 @@ def eeg_import_window(ui, MainWindow, datatype):
     primary_file = name_of_eegfiles[0]
     extra_files = name_of_eegfiles[1:]
 
-    ui.filename, suffix = os.path.splitext(primary_file)
+    ext = DATATYPES[datatype].file_filter.lstrip("*")
+    if primary_file.lower().endswith(ext.lower()):
+        ui.filename = primary_file[: -len(ext)]
+    else:
+        ui.filename, _ = os.path.splitext(primary_file)
     ui.default_data_path = os.path.dirname(primary_file)
     ui.eeg_file_name = os.path.basename(primary_file)
     ui.eeg_extra_files = len(extra_files)
