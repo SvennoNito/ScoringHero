@@ -214,16 +214,32 @@ def default_signal_overrides(tsv_gz_path):
     return n_channels, [f"{stem}_{i}" for i in range(1, n_channels + 1)]
 
 
+def _is_header_row(cells):
+    """A row is a header, not data, if its first cell (the numeric timestamp column,
+    unix_timestamp or onset) isn't a plain number (BIDS physio .tsv.gz files have no
+    header row by convention, but real-world exports sometimes repeat the sidecar's
+    `Columns` names as a first line; tolerate that). Only the first cell is checked:
+    an Event file's second column is categorical text by design, never numeric."""
+    try:
+        float(cells[0])
+        return False
+    except (ValueError, IndexError):
+        return True
+
+
 def _read_numeric_rows(tsv_gz_path, n_columns):
     """Read a .tsv.gz file's tab-separated numeric rows as an (n_rows x n_columns)
-    array. Raises ValueError with a clear message if the file can't be read or its
-    column count doesn't match `n_columns`."""
+    array, skipping a leading header row if present. Raises ValueError with a clear
+    message if the file can't be read or its column count doesn't match `n_columns`."""
     name = os.path.basename(tsv_gz_path)
     try:
         with gzip.open(tsv_gz_path, "rt") as f:
-            raw = np.loadtxt(f, delimiter="\t")
+            lines = [line for line in f if line.strip()]
     except OSError as e:
         raise ValueError(f"Could not read '{name}': {e}") from e
+    if lines and _is_header_row(lines[0].rstrip("\n").split("\t")):
+        lines = lines[1:]
+    raw = np.loadtxt(lines, delimiter="\t")
     if raw.ndim == 1:
         raw = raw.reshape(1, -1)
     if raw.shape[1] != n_columns:
@@ -233,13 +249,17 @@ def _read_numeric_rows(tsv_gz_path, n_columns):
 
 def _read_text_rows(tsv_gz_path):
     """Read a .tsv.gz file's lines as tab-split string rows (used for Event files,
-    whose second column is categorical, not numeric)."""
+    whose second column is categorical, not numeric), skipping a leading header row
+    if present."""
     name = os.path.basename(tsv_gz_path)
     try:
         with gzip.open(tsv_gz_path, "rt") as f:
-            return [line.rstrip("\n").split("\t") for line in f if line.strip()]
+            rows = [line.rstrip("\n").split("\t") for line in f if line.strip()]
     except OSError as e:
         raise ValueError(f"Could not read '{name}': {e}") from e
+    if rows and _is_header_row(rows[0]):
+        rows = rows[1:]
+    return rows
 
 
 def parse_physio_file(tsv_gz_path, srate=None, channel_names=None):
