@@ -1,9 +1,11 @@
-"""Tests for the event record translator and the pure sleeptrip import conversions. No Qt."""
+"""Tests for the event record translator and the pure sleeptrip/physio import
+conversions. No Qt."""
 
 from scoring_model.event_records import (
     artefact_flag_records,
     events_from_records,
     events_to_records,
+    physio_event_records,
     sleeptrip_event_records,
 )
 from scoring_model.events import Events
@@ -73,3 +75,12 @@ def test_artefact_flags_convert_to_whole_epoch_records_for_a_slot():
         (0, "A", 120, 150, [5]),
     ]
     assert artefact_flag_records([0, 0], 5, "Flag", 30) == []
+
+
+def test_physio_event_onsets_convert_to_100ms_point_event_records_for_a_slot():
+    records = physio_event_records([10.0, 20.5], 4, "loud", 30)
+    assert [(r["digit"], r["key"], r["start"], r["end"]) for r in records] == [
+        (4, "F4", 10.0, 10.1),
+        (4, "F4", 20.5, 20.6),
+    ]
+    assert physio_event_records([], 4, "x", 30) == []

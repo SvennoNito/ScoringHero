@@ -9,6 +9,7 @@ from widgets.resolveDialog import resolve_loaded
 from scoring_model.event_records import events_from_records
 from .datatypes import DATATYPES
 from .load_physio import load_physio_batch
+from .physio_event_assignment_dialog import assign_physio_events
 from .number_of_epochs import number_of_epochs
 from signal_processing.times_vector import times_vector
 from utilities.apply_tf_visibility import apply_tf_visibility
@@ -70,7 +71,15 @@ def _load_heavy(ui, datatype, extra_files):
     """Pure-compute half of loading (no GUI objects). Returns the loaded ScoringHero file (None if there is none)."""
     if datatype == "physio":
         primary_path = f"{ui.filename}.tsv.gz"
-        ui.eeg_data, srate, channel_names, units = load_physio_batch([primary_path, *(extra_files or [])])
+        ui.eeg_data, srate, channel_names, units, event_values = load_physio_batch(
+            [primary_path, *(extra_files or [])]
+        )
+        if srate is None:
+            raise ValueError(
+                "The selected file(s) contain only event markers, with no signal file. "
+                "A new recording needs at least one signal file to define its channels "
+                "and length."
+            )
     else:
         ui.eeg_data, srate, channel_names, units = load_single(ui.filename, datatype)
 
@@ -92,6 +101,8 @@ def _load_heavy(ui, datatype, extra_files):
                 ui.eeg_data = np.vstack([ui.eeg_data, extra_data])
                 channel_names = channel_names + extra_channel_names
                 units = units + extra_units
+
+    ui._physio_event_values = event_values if datatype == "physio" else []
 
     try:
         numchans = ui.eeg_data.shape[0]
@@ -128,6 +139,7 @@ def _show_loaded(ui, loaded):
         events = loaded.events
     ui.scoring = scoring if scoring is not None else Scoring(n_epochs, epoch_length_s)
     ui.events = events_from_records(events, epoch_length_s, n_epochs)
+    assign_physio_events(ui, ui._physio_event_values, epoch_length_s)
     ui.EpochCounter.set_total(ui.numepo)
 
     def shown():

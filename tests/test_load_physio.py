@@ -7,12 +7,33 @@ import json
 import numpy as np
 import pytest
 
-from eeg.load_physio import find_sampling_rate, load_physio_batch, parse_physio_file
+from eeg.load_physio import (
+    classify_physio_file,
+    find_sampling_rate,
+    load_physio_batch,
+    parse_physio_events_file,
+    parse_physio_file,
+)
 
 
 def _write_physio(directory, name, columns, units, rate_key, rate, rows):
     """rows: list of [unix_timestamp, *channel_values]."""
     sidecar = {rate_key: rate, "Columns": columns, "Units": units}
+    with open(directory / f"{name}.json", "w", encoding="utf-8") as f:
+        json.dump(sidecar, f)
+    with gzip.open(directory / f"{name}.tsv.gz", "wt") as f:
+        for row in rows:
+            f.write("\t".join(str(v) for v in row) + "\n")
+    return str(directory / f"{name}.tsv.gz")
+
+
+def _write_physio_event(directory, name, categorical_column, rows, levels=None, units=None):
+    """rows: list of [onset, raw_value]."""
+    sidecar = {"Columns": ["onset", categorical_column]}
+    if levels is not None:
+        sidecar["Levels"] = levels
+    if units is not None:
+        sidecar["Units"] = units
     with open(directory / f"{name}.json", "w", encoding="utf-8") as f:
         json.dump(sidecar, f)
     with gzip.open(directory / f"{name}.tsv.gz", "wt") as f:
@@ -88,7 +109,7 @@ def test_batch_concatenates_channels_in_file_order(tmp_path):
         tmp_path, "temp", ["unix_timestamp", "temp"], {"temp": "C"}, "fs", 4,
         [[0.0, 10.0], [0.25, 11.0], [0.5, 12.0], [0.75, 13.0]],
     )
-    eeg_data, srate, names, units = load_physio_batch([f1, f2])
+    eeg_data, srate, names, units, event_values = load_physio_batch([f1, f2])
     assert names == ["bvp", "temp"]
     assert units == ["nA", "C"]
     assert srate == 4
@@ -106,7 +127,7 @@ def test_batch_resamples_to_highest_native_rate(tmp_path):
         tmp_path, "slow", ["unix_timestamp", "s"], {}, "fs", 2,
         [[0.0, 10.0], [0.5, 20.0]],
     )
-    eeg_data, srate, names, units = load_physio_batch([fast, slow])
+    eeg_data, srate, names, units, event_values = load_physio_batch([fast, slow])
     assert srate == 4
     assert eeg_data.shape[1] == 4  # slow channel resampled 2 Hz -> 4 Hz, same duration
 
@@ -121,7 +142,7 @@ def test_batch_aligns_files_on_shared_unix_timestamp(tmp_path):
         tmp_path, "late", ["unix_timestamp", "l"], {}, "fs", 4,
         [[0.5, 5.0], [0.75, 6.0]],
     )
-    eeg_data, srate, names, units = load_physio_batch([early, late])
+    eeg_data, srate, names, units, event_values = load_physio_batch([early, late])
     np.testing.assert_allclose(eeg_data[0], [1.0, 2.0, 3.0, 4.0])
     np.testing.assert_allclose(eeg_data[1], [0.0, 0.0, 5.0, 6.0])
 
@@ -135,6 +156,86 @@ def test_batch_zero_pads_shorter_channels_to_batch_longest(tmp_path):
         tmp_path, "short", ["unix_timestamp", "b"], {}, "fs", 4,
         [[0.0, 9.0], [0.25, 8.0]],
     )
-    eeg_data, srate, names, units = load_physio_batch([long_file, short_file])
+    eeg_data, srate, names, units, event_values = load_physio_batch([long_file, short_file])
     assert eeg_data.shape == (2, 4)
     np.testing.assert_allclose(eeg_data[1], [9.0, 8.0, 0.0, 0.0])
+
+
+def test_classify_physio_file_with_rate_key_is_signal(tmp_path):
+    path = _write_physio(
+        tmp_path, "bvp", ["unix_timestamp", "bvp"], {}, "fs", 4, [[0.0, 1.0]],
+    )
+    assert classify_physio_file(path) == "signal"
+
+
+def test_classify_physio_file_without_rate_key_but_onset_shape_is_event(tmp_path):
+    path = _write_physio_event(
+        tmp_path, "markers", "trial_type", [[0.0, "loud"], [1.0, "soft"]],
+    )
+    assert classify_physio_file(path) == "event"
+
+
+def test_classify_physio_file_without_rate_key_or_recognized_shape_raises_clear_error(tmp_path):
+    path = _write_physio(
+        tmp_path, "x", ["unix_timestamp", "x"], {}, "weird_key", 10, [[0.0, 1.0]],
+    )
+    with pytest.raises(ValueError, match="sampling-rate"):
+        classify_physio_file(path)
+
+
+def test_parse_physio_events_file_reads_onsets_and_values(tmp_path):
+    path = _write_physio_event(
+        tmp_path, "markers", "trial_type",
+        [[10.0, "loud"], [20.0, "soft"], [30.0, "loud"]],
+        levels={"loud": "Loud tone", "soft": "Soft tone"},
+    )
+    parsed = parse_physio_events_file(path)
+    np.testing.assert_allclose(parsed.timestamps, [10.0, 20.0, 30.0])
+    assert parsed.values == ["loud", "soft", "loud"]
+    assert parsed.levels == {"loud": "Loud tone", "soft": "Soft tone"}
+
+
+def test_parse_physio_events_file_converts_microsecond_onsets_to_seconds(tmp_path):
+    path = _write_physio_event(
+        tmp_path, "markers", "trial_type",
+        [[1_000_000, "a"], [2_500_000, "b"]],
+        units={"onset": "microseconds"},
+    )
+    parsed = parse_physio_events_file(path)
+    np.testing.assert_allclose(parsed.timestamps, [1.0, 2.5])
+
+
+def test_batch_with_only_event_files_has_no_signal_and_lists_every_distinct_value(tmp_path):
+    path = _write_physio_event(
+        tmp_path, "markers", "trial_type",
+        [[0.0, "loud"], [1.0, "soft"], [2.0, "loud"], [3.0, "unlisted"]],
+        levels={"loud": "Loud tone", "soft": "Soft tone"},
+    )
+    eeg_data, srate, names, units, event_values = load_physio_batch([path])
+    assert srate is None
+    assert names == [] and units == []
+    assert [e.value for e in event_values] == ["loud", "soft", "unlisted"]
+    by_value = {e.value: e for e in event_values}
+    assert by_value["loud"].default_label == "Loud tone"
+    assert by_value["soft"].default_label == "Soft tone"
+    assert by_value["unlisted"].default_label == "unlisted"  # not in Levels: raw value
+    np.testing.assert_allclose(by_value["loud"].onsets, [0.0, 2.0])
+    np.testing.assert_allclose(by_value["soft"].onsets, [1.0])
+
+
+def test_batch_interleaves_event_onsets_with_signal_on_shared_anchor(tmp_path):
+    # the event's first onset (t=0.0) is earlier than the signal's first sample
+    # (t=0.5), so it becomes the batch anchor and the signal gets zero-padded.
+    signal = _write_physio(
+        tmp_path, "sig", ["unix_timestamp", "s"], {}, "fs", 4,
+        [[0.5, 1.0], [0.75, 2.0], [1.0, 3.0], [1.25, 4.0]],
+    )
+    events = _write_physio_event(
+        tmp_path, "markers", "trial_type", [[0.0, "a"], [1.0, "a"]],
+    )
+    eeg_data, srate, names, units, event_values = load_physio_batch([signal, events])
+    assert srate == 4
+    assert names == ["s"]
+    np.testing.assert_allclose(eeg_data[0], [0.0, 0.0, 1.0, 2.0, 3.0, 4.0])
+    assert len(event_values) == 1
+    np.testing.assert_allclose(event_values[0].onsets, [0.0, 1.0])
