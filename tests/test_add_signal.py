@@ -19,10 +19,12 @@ import pytest
 
 import eeg.load_wrapper as load_wrapper_module
 import eeg.physio_event_assignment_dialog as physio_dialog_module
+import eeg.physio_length_mismatch_dialog as length_mismatch_dialog_module
 import eeg.physio_signal_or_event_dialog as signal_or_event_dialog_module
 from config.channel_settings import default_channels
 from eeg.load_wrapper import _resolve_physio_filenames, add_signal_wrapper_busy
 from scoring_model.events import Events
+from scoring_model.scoring import Scoring
 
 
 def _write_physio(directory, name, columns, rate_key, rate, rows):
@@ -123,7 +125,7 @@ def test_add_signal_resamples_the_open_recording_up_when_incoming_native_rate_is
     np.testing.assert_allclose(ui.eeg_data[1], [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0])
 
 
-def test_add_signal_raises_a_clear_error_on_resulting_length_mismatch(tmp_path, unloaded_ui, monkeypatch, wait_loaded):
+def test_add_signal_shorter_batch_is_zero_padded_without_prompting(tmp_path, unloaded_ui, monkeypatch, wait_loaded):
     ui = unloaded_ui
     _open_small_recording(ui, tmp_path)
     monkeypatch.setattr(load_wrapper_module, "settings_changed", lambda ui, callback=None: None)
@@ -134,9 +136,135 @@ def test_add_signal_raises_a_clear_error_on_resulting_length_mismatch(tmp_path, 
     add_signal_wrapper_busy(ui, [path], errors.append)
     wait_loaded(ui)
 
-    assert len(errors) == 1
-    assert "not yet supported" in str(errors[0])
-    assert ui.eeg_data.shape == (1, 4)  # untouched
+    assert errors == []
+    assert ui.eeg_data.shape == (2, 4)
+    np.testing.assert_allclose(ui.eeg_data[1], [10.0, 20.0, 30.0, 0.0])  # zero-padded to fit
+
+
+def _open_small_recording_with_epochs(ui, tmp_path):
+    """Like _open_small_recording, but with a 1 s epoch length so the 4-sample-at-4-Hz
+    recording is exactly 1 epoch (needed to exercise Scoring/Events growth on the
+    truncate/extend length-mismatch dialog)."""
+    ui.filename = str(tmp_path / "recording")
+    ui.eeg_data = np.array([[1.0, 2.0, 3.0, 4.0]])
+    ui.config = [
+        {"Sampling_rate_hz": 4, "Epoch_length_s": 1, "Extension_epoch_s": [0, 0]},
+        default_channels(1, ["C3"]),
+    ]
+    ui.signal_names = ["C3"]
+    ui.numepo = 1
+    ui.scoring = Scoring(1, 1)
+    ui.scoring.set(0, "Wake", source="human")
+    ui.events = Events(1, 1)
+    ui.eeg_data_ref = np.zeros((1, 4))
+    ui.show_overlay = True
+    ui.FilterWindow = "stale"
+
+
+def test_add_signal_longer_batch_shows_a_dialog_naming_both_lengths(tmp_path, unloaded_ui, monkeypatch, wait_loaded):
+    ui = unloaded_ui
+    _open_small_recording_with_epochs(ui, tmp_path)
+    monkeypatch.setattr(load_wrapper_module, "settings_changed", lambda ui, callback=None: None)
+
+    seen = []
+
+    def fake_init(self, existing_epochs, new_epochs, parent=None):
+        seen.append((existing_epochs, new_epochs))
+        self._choice = "truncate"
+
+    monkeypatch.setattr(length_mismatch_dialog_module.PhysioLengthMismatchDialog, "__init__", fake_init)
+    monkeypatch.setattr(length_mismatch_dialog_module.PhysioLengthMismatchDialog, "exec", lambda self: True)
+
+    rows = [[i * 0.25, (i + 1) * 10.0] for i in range(8)]  # 4 Hz, 2 s -> 2 epochs
+    path = _write_physio(tmp_path, "acc", ["unix_timestamp", "acc"], "fs", 4, rows)
+    errors = []
+    add_signal_wrapper_busy(ui, [path], errors.append)
+    wait_loaded(ui)
+
+    assert errors == []
+    assert seen == [(1, 2)]  # existing recording 1 epoch, incoming batch 2 epochs
+
+
+def test_add_signal_truncate_cuts_the_batch_and_leaves_the_recording_unaffected(tmp_path, unloaded_ui, monkeypatch, wait_loaded):
+    ui = unloaded_ui
+    _open_small_recording_with_epochs(ui, tmp_path)
+    monkeypatch.setattr(load_wrapper_module, "settings_changed", lambda ui, callback=None: None)
+    scoring_before = ui.scoring
+    events_before = ui.events
+
+    def choose_truncate(self):
+        self._choice = "truncate"
+        return True
+
+    monkeypatch.setattr(length_mismatch_dialog_module.PhysioLengthMismatchDialog, "exec", choose_truncate)
+
+    rows = [[i * 0.25, (i + 1) * 10.0] for i in range(8)]  # 8 samples, longer than existing
+    path = _write_physio(tmp_path, "acc", ["unix_timestamp", "acc"], "fs", 4, rows)
+    errors = []
+    add_signal_wrapper_busy(ui, [path], errors.append)
+    wait_loaded(ui)
+
+    assert errors == []
+    assert ui.eeg_data.shape == (2, 4)  # recording's own length, batch cut to fit
+    np.testing.assert_allclose(ui.eeg_data[0], [1.0, 2.0, 3.0, 4.0])
+    np.testing.assert_allclose(ui.eeg_data[1], [10.0, 20.0, 30.0, 40.0])  # batch truncated
+    assert ui.numepo == 1  # unaffected
+    assert ui.scoring is scoring_before  # untouched: still the original object
+    assert ui.scoring.stage(0) == "Wake"
+    assert ui.events is events_before  # untouched
+
+
+def test_add_signal_extend_grows_the_recording_with_unscored_epochs(tmp_path, unloaded_ui, monkeypatch, wait_loaded):
+    ui = unloaded_ui
+    _open_small_recording_with_epochs(ui, tmp_path)
+    monkeypatch.setattr(load_wrapper_module, "settings_changed", lambda ui, callback=None: None)
+    ui.scoring_comparison = Scoring(1, 1)  # a comparison belonging to the old, shorter length
+
+    def choose_extend(self):
+        self._choice = "extend"
+        return True
+
+    monkeypatch.setattr(length_mismatch_dialog_module.PhysioLengthMismatchDialog, "exec", choose_extend)
+
+    rows = [[i * 0.25, (i + 1) * 10.0] for i in range(8)]  # 8 samples = 2 epochs
+    path = _write_physio(tmp_path, "acc", ["unix_timestamp", "acc"], "fs", 4, rows)
+    errors = []
+    add_signal_wrapper_busy(ui, [path], errors.append)
+    wait_loaded(ui)
+
+    assert errors == []
+    assert ui.eeg_data.shape == (2, 8)  # recording grown to the batch's length
+    np.testing.assert_allclose(ui.eeg_data[0], [1.0, 2.0, 3.0, 4.0, 0.0, 0.0, 0.0, 0.0])  # zero-padded
+    np.testing.assert_allclose(ui.eeg_data[1], [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0])
+    assert ui.numepo == 2
+    assert len(ui.scoring) == 2
+    assert ui.scoring.stage(0) == "Wake"  # already-scored epoch kept exactly
+    assert ui.scoring.stage(1) is None  # new epoch unscored
+    assert ui.EpochCounter.spin.maximum() == 2
+    assert ui.scoring_comparison is None  # the old-length comparison no longer lines up: dropped
+
+
+def test_add_signal_cancelling_the_length_mismatch_dialog_aborts_the_whole_add(tmp_path, unloaded_ui, monkeypatch, wait_loaded):
+    ui = unloaded_ui
+    _open_small_recording_with_epochs(ui, tmp_path)
+    monkeypatch.setattr(load_wrapper_module, "settings_changed", lambda ui, callback=None: None)
+    eeg_data_before = ui.eeg_data
+    scoring_before = ui.scoring
+    n_channels_before = len(ui.config[1])
+
+    monkeypatch.setattr(length_mismatch_dialog_module.PhysioLengthMismatchDialog, "exec", lambda self: False)
+
+    rows = [[i * 0.25, (i + 1) * 10.0] for i in range(8)]
+    path = _write_physio(tmp_path, "acc", ["unix_timestamp", "acc"], "fs", 4, rows)
+    errors = []
+    add_signal_wrapper_busy(ui, [path], errors.append)
+    wait_loaded(ui)
+
+    assert errors == []
+    assert ui.eeg_data is eeg_data_before
+    assert ui.scoring is scoring_before
+    assert ui.numepo == 1
+    assert len(ui.config[1]) == n_channels_before
 
 
 def test_add_signal_event_only_batch_adds_events_without_changing_channels(tmp_path, loaded_ui, wait_loaded, monkeypatch):

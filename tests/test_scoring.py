@@ -276,3 +276,42 @@ def test_fit_does_not_modify_original():
     s.fitted(5)
     s.fitted(1)
     assert s.to_records() == before
+
+
+def test_extended_keeps_every_already_scored_epoch_exactly():
+    s = _scoring()
+    out = s.extended(5)
+    assert out is not s
+    assert out.to_records()[:3] == s.to_records()
+
+
+def test_extended_appended_epochs_are_fully_unscored():
+    out = _scoring().extended(5)
+    assert len(out) == 5
+    for i in (3, 4):
+        assert out.stage(i) is None
+        assert out.source(i) is None
+        assert out.confidence(i) is None
+        assert out.channels(i) == []
+        assert out.clean(i) == 1
+        assert out.probabilities(i) is None
+
+
+def test_extended_same_length_is_an_equal_copy():
+    s = _scoring()
+    out = s.extended(3)
+    assert out is not s
+    assert out.to_records() == s.to_records()
+
+
+def test_extended_rejects_shrinking():
+    with pytest.raises(ValueError):
+        _scoring().extended(2)
+
+
+def test_extended_keeps_epoch_length_and_does_not_modify_original():
+    s = _scoring()
+    before = s.to_records()
+    out = s.extended(4)
+    assert out.epoch_length_s == s.epoch_length_s
+    assert s.to_records() == before

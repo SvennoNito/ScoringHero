@@ -118,6 +118,17 @@ class ParsedPhysioEvents:
 # encountered.
 EventValue = namedtuple("EventValue", "value default_label onsets")
 
+# add_physio_batch_with_resolutions's result when the incoming batch's resulting length
+# is strictly longer than the open recording's own (a Qt-aware caller must ask the user
+# to truncate or extend; see ticket #114): the two already-aligned arrays at
+# target_srate (resampled_existing: the open recording at its own sample 0;
+# new_data: the incoming batch, not yet cut or padded to fit) plus everything else the
+# resolved 5-tuple carries, and both resulting sample counts for the message/dialog.
+LengthMismatch = namedtuple(
+    "LengthMismatch",
+    "resampled_existing new_data target_srate new_channel_names new_units event_values "
+    "existing_length new_length",
+)
 
 def _sidecar_path(tsv_gz_path):
     if tsv_gz_path.lower().endswith(".tsv.gz"):
@@ -483,12 +494,18 @@ def add_physio_batch_with_resolutions(filenames, resolutions, existing_data, exi
     (on its own shared timestamp anchor); the result is then glued onto existing_data
     from the open recording's own sample 0, with no shift.
 
-    Scoped to equal resulting length only (see ticket #114 for truncate/extend
-    handling): raises ValueError if the incoming batch's resulting length at
-    target_srate does not match existing_data's resulting length at target_srate.
+    A resulting length mismatch is handled by whichever is shorter: the incoming batch
+    being shorter than the open recording is zero-padded at the end to fit (silently,
+    consistent with _align_physio_batch's own intra-batch zero-padding); the incoming
+    batch being longer can't be silently resolved (truncating the batch or extending the
+    recording are both legitimate and the recording's Scoring/Events would need to grow
+    for the latter), so a LengthMismatch is returned instead of combined_eeg_data for a
+    Qt-aware caller to ask the user and finish the append (see ticket #114).
 
     Returns (combined_eeg_data, target_srate, new_channel_names, new_units,
-    event_values); new_channel_names/new_units are empty for an Event-only batch.
+    event_values); new_channel_names/new_units are empty for an Event-only batch. Returns
+    a LengthMismatch instead if the incoming batch resolves to more samples at
+    target_srate than existing_data does.
     """
     parsed_signal, parsed_events = _parse_physio_filenames(filenames, resolutions)
 
@@ -504,13 +521,16 @@ def add_physio_batch_with_resolutions(filenames, resolutions, existing_data, exi
         parsed_signal, parsed_events, srate=target_srate
     )
 
-    if new_data.shape[1] != resampled_existing.shape[1]:
-        raise ValueError(
-            f"The new signal(s) resolve to {new_data.shape[1]} samples at {target_srate} Hz, "
-            f"but the open recording resolves to {resampled_existing.shape[1]} samples at that "
-            "rate. Adding signals of a different resulting length is not yet supported: use "
-            "equal-length batches."
+    existing_length = resampled_existing.shape[1]
+    new_length = new_data.shape[1]
+
+    if new_length > existing_length:
+        return LengthMismatch(
+            resampled_existing, new_data, target_srate, new_channel_names, new_units,
+            event_values, existing_length, new_length,
         )
+    if new_length < existing_length:
+        new_data = np.pad(new_data, ((0, 0), (0, existing_length - new_length)), mode="constant")
 
     combined_data = np.vstack([resampled_existing, new_data])
     return combined_data, target_srate, new_channel_names, new_units, event_values
