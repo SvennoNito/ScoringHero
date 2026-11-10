@@ -167,6 +167,24 @@ class Scoring:
                 out._confidence[i] = self._confidence[last]
         return out
 
+    def extended(self, n_epochs):
+        """New Scoring of `n_epochs` (>= len(self)): every already-scored epoch keeps its
+        exact stage/source/confidence/channels/clean/probabilities; the appended epochs
+        beyond the current length are fully unscored (the same defaults a fresh Scoring
+        starts with). Unlike `fitted`, nothing is copied into the new epochs. Raises
+        ValueError if `n_epochs` would shrink the scoring (use `fitted` to truncate)."""
+        if n_epochs < len(self):
+            raise ValueError(f"extended() needs n_epochs >= {len(self)} epochs, got {n_epochs}")
+        out = Scoring(n_epochs, self.epoch_length_s)
+        for i in range(len(self)):
+            out._stage[i] = self._stage[i]
+            out._source[i] = self._source[i]
+            out._confidence[i] = self._confidence[i]
+            out._channels[i] = list(self._channels[i])
+            out._probabilities[i] = self._probabilities[i]
+            out._clean[i] = self._clean[i]
+        return out
+
     # ---- queries -----------------------------------------------------------
     # Each returns the target epoch index or None. The search starts after `epoch`
     # and wraps around, ending with `epoch` itself (so a single match is found from

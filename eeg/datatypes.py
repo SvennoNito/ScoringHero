@@ -3,6 +3,7 @@ from collections import namedtuple
 from .load_bdf import load_bdf
 from .load_edf import load_edf
 from .load_eeglab import load_eeglab
+from .load_physio import load_physio
 from .load_r09 import load_r09
 
 # One entry per supported EEG file type: the file dialog filter and a loader
@@ -15,4 +16,5 @@ DATATYPES = {
     "edf": Datatype("*.edf", load_edf),
     "edfvolt": Datatype("*.edf", lambda prefix: load_edf(prefix, scale_to_uv=True)),
     "bdf": Datatype("*.bdf", load_bdf),
+    "physio": Datatype("*.tsv.gz", load_physio),
 }
