@@ -3,6 +3,7 @@ import os
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QSpinBox, QStackedWidget
 
+from eeg.datatypes import scoring_path
 from style.roles import set_role
 from utilities.epoch_status import epoch_status
 from widgets.stageBadge import StageBadge, stage_text_color, stage_tint
@@ -138,4 +139,4 @@ class StatusReadout:
         eeg = getattr(ui, "eeg_file_name", "")
         extra = getattr(ui, "eeg_extra_files", 0)
         eeg_text = f"{eeg} (+{extra})" if extra else eeg
-        self.file.setText(f"EEG: {eeg_text}  ·  Scoring: {os.path.basename(ui.filename)}.json")
+        self.file.setText(f"EEG: {eeg_text}  ·  Scoring: {os.path.basename(scoring_path(ui))}")

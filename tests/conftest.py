@@ -17,7 +17,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 EXAMPLE_DIR = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "example_data"
 )
-EXTENSIONS = (".mat", ".json", ".config.json", ".cache.pkl")
+EXTENSIONS = (".mat", ".scoring.json", ".config.json", ".cache.pkl")
 
 
 # Display toggles the tracked example config sets for the film; tests assume the defaults.

@@ -100,6 +100,22 @@ def test_wavelet_channel_signal_change_refreshes_wavelet_cache():
     assert p.compute == ("wavelet_normalisation", "wavelet_cache")
 
 
+def test_wavelet_frequency_scale_change_recomputes_wavelet_cache_only():
+    channels, general = _channels(), _general()
+    state = _settled(channels, general)
+    general["Wavelet_frequency_scale"] = "Linear"
+    p = plan(state, channels, general, None, False, {})
+    assert _built(p.rows) == [] and p.compute == ("wavelet_cache",)
+
+
+def test_wavelet_display_mode_change_recomputes_wavelet_cache_only():
+    channels, general = _channels(), _general()
+    state = _settled(channels, general)
+    general["Wavelet_display_mode"] = "Z-Standardized Power"
+    p = plan(state, channels, general, None, False, {})
+    assert _built(p.rows) == [] and p.compute == ("wavelet_cache",)
+
+
 def test_periodogram_channel_selector_recomputes_periodograms_only():
     channels, general = _channels(), _general()
     state = _settled(channels, general)

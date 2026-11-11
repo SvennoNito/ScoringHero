@@ -16,7 +16,7 @@ from utilities.jump_to_event import jump_to_event
 
 
 def _file(ui):
-    with open(f"{ui.filename}.json") as f:
+    with open(f"{ui.filename}.scoring.json") as f:
         return json.load(f)
 
 
