@@ -30,7 +30,7 @@ def test_sleeptrip_events_land_in_slot(loaded_ui):
     raw = [{"event": "x", "start": 0, "stop": e}]
     ui.edit_events(lambda ev: add_records(ev, sleeptrip_event_records(raw, 2, "x", e)))
     assert ui.events.label(2) == "x" and ui.events.spans(2) == [[0, e]]
-    assert json.load(open(f"{ui.filename}.json"))[1]
+    assert json.load(open(f"{ui.filename}.scoring.json"))[1]
 
 
 def test_sleeptrip_import_replaces_existing_events_and_syncs_slot0(loaded_ui):

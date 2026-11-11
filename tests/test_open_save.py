@@ -19,7 +19,7 @@ def _json(path):
 
 
 def test_example_file_round_trips_unchanged(loaded_ui):
-    path = f"{loaded_ui.filename}.json"
+    path = f"{loaded_ui.filename}.scoring.json"
     before = _json(path)
     loaded_ui.save_scoring()
     assert _json(path) == before
@@ -27,7 +27,7 @@ def test_example_file_round_trips_unchanged(loaded_ui):
 
 
 def test_events_are_kept_on_save(loaded_ui):
-    path = f"{loaded_ui.filename}.json"
+    path = f"{loaded_ui.filename}.scoring.json"
     events = _json(path)[1]
     loaded_ui.scoring.set(0, "N2", "human")
     loaded_ui.save_scoring()
@@ -36,7 +36,7 @@ def test_events_are_kept_on_save(loaded_ui):
 
 
 def test_nidra_probabilities_and_unscored_artefact_epoch_survive_open_edit_save(loaded_ui, wait_loaded):
-    path = f"{loaded_ui.filename}.json"
+    path = f"{loaded_ui.filename}.scoring.json"
     s = loaded_ui.scoring
     s.set(3, "N2", "NIDRA (m)", 0.9, ["C3"], probabilities={"Wake": 0.1, "N2": 0.9})
     s.set(4, None, "NIDRA (m) - artifact", 0.8, ["C4"])
@@ -54,7 +54,7 @@ def test_nidra_probabilities_and_unscored_artefact_epoch_survive_open_edit_save(
 
 
 def _write_short_file(ui, n):
-    path = f"{ui.filename}.json"
+    path = f"{ui.filename}.scoring.json"
     records = ui.scoring.to_records()[:n]
     with open(path, "w") as f:
         json.dump([records, [{"digit": 1, "event": "x", "start": 0, "end": 1, "epoch": [1], "key": "k", "counter": 0}]], f)
@@ -87,12 +87,60 @@ def test_mismatch_resolved_fits_recording(loaded_ui, monkeypatch, wait_loaded):
 
 
 def test_missing_file_gives_empty_scoring(loaded_ui, wait_loaded):
-    os.remove(f"{loaded_ui.filename}.json")
+    os.remove(f"{loaded_ui.filename}.scoring.json")
     load_wrapper(loaded_ui, "eeglab")
     wait_loaded(loaded_ui)
     assert len(loaded_ui.scoring) == loaded_ui.numepo
     assert all(s is None for s in loaded_ui.scoring.stages())
-    assert not os.path.exists(f"{loaded_ui.filename}.json")
+    assert not os.path.exists(f"{loaded_ui.filename}.scoring.json")
+
+
+def test_legacy_json_is_loaded_then_migrated_to_scoring_json_on_first_edit(loaded_ui, wait_loaded):
+    scoring_path = f"{loaded_ui.filename}.scoring.json"
+    legacy_path = f"{loaded_ui.filename}.json"
+    legacy_bytes = open(scoring_path, "rb").read()
+    os.rename(scoring_path, legacy_path)
+
+    load_wrapper(loaded_ui, "eeglab")
+    wait_loaded(loaded_ui)
+    assert not os.path.exists(scoring_path)
+    assert _json(legacy_path)[0] == loaded_ui.scoring.to_records()
+
+    loaded_ui.scoring.set(0, "N2", "human")
+    loaded_ui.save_scoring()
+    assert os.path.exists(scoring_path)
+    assert _json(scoring_path)[0][0]["stage"] == "N2"
+    assert open(legacy_path, "rb").read() == legacy_bytes  # legacy file untouched
+
+
+def test_bids_sidecar_like_json_is_skipped_silently(loaded_ui, wait_loaded):
+    scoring_path = f"{loaded_ui.filename}.scoring.json"
+    legacy_path = f"{loaded_ui.filename}.json"
+    os.remove(scoring_path)
+    sidecar = {"TaskName": "sleep", "SamplingFrequency": 256}
+    with open(legacy_path, "w") as f:
+        json.dump(sidecar, f)
+
+    load_wrapper(loaded_ui, "eeglab")
+    wait_loaded(loaded_ui)
+    assert all(s is None for s in loaded_ui.scoring.stages())
+    assert not os.path.exists(scoring_path)
+    assert _json(legacy_path) == sidecar  # sidecar untouched
+
+
+def test_both_scoring_json_and_legacy_present_scoring_json_wins_with_console_note(loaded_ui, wait_loaded, capsys):
+    scoring_path = f"{loaded_ui.filename}.scoring.json"
+    legacy_path = f"{loaded_ui.filename}.json"
+    records, events = _json(scoring_path)
+    records[0]["stage"] = "N2"
+    with open(legacy_path, "w") as f:
+        json.dump([records, events], f)
+
+    load_wrapper(loaded_ui, "eeglab")
+    wait_loaded(loaded_ui)
+    assert loaded_ui.scoring.stage(0) != "N2"  # .scoring.json content wins, not legacy's
+    out = capsys.readouterr().out
+    assert os.path.basename(scoring_path) in out and os.path.basename(legacy_path) in out
 
 
 def _import_comparison(ui, monkeypatch, tmp_path, name, resolve):

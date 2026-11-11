@@ -16,7 +16,7 @@ def test_label_edit_is_live_and_saved(loaded_ui):
     page = _open(ui)
     page.label[2].setText("spindle")
     assert ui.events.label(2) == "spindle"
-    with open(f"{ui.filename}.json") as f:
+    with open(f"{ui.filename}.scoring.json") as f:
         records = json.load(f)[1]
     assert [r["event"] for r in records if r["digit"] == 2] == ["spindle"]
 

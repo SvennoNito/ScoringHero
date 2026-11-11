@@ -9,7 +9,7 @@ from scoring_model.formats import load_scoringhero
 from scoring_model.scoring import Scoring
 from widgets.resolveDialog import resolve_loaded
 from scoring_model.event_records import events_from_records
-from .datatypes import DATATYPES, scoring_path
+from .datatypes import DATATYPES, resolve_scoring_path
 from .load_physio import (
     LengthMismatch,
     add_physio_batch_with_resolutions,
@@ -201,8 +201,8 @@ def _load_heavy(ui, datatype, extra_files, resolutions):
         ui.config[0]["Sampling_rate_hz"],
         ui.config[0]["Epoch_length_s"],
     )
-    path = scoring_path(ui)
-    loaded = load_scoringhero(path) if os.path.exists(path) else None
+    path = resolve_scoring_path(ui.filename)
+    loaded = load_scoringhero(path) if path else None
 
     times_vector(ui)
     return loaded

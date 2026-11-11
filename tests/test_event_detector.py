@@ -47,7 +47,7 @@ def settings_for(ui, **extra):
 
 
 def saved_starts(ui):
-    with open(f"{ui.filename}.json") as f:
+    with open(f"{ui.filename}.scoring.json") as f:
         data = json.load(f)
     return sorted(
         e["start"] for e in _find_events(data)
