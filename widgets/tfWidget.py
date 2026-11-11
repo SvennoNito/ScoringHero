@@ -113,8 +113,14 @@ class TFWidget(QWidget):
                 norm_median, norm_iqr, norm_rms, norm_median_linear=None, display_mode="Z-scored Power",
                 freq_scale="Logarithmic", freq_limits=None,
                 time_unit="Seconds", epoch_length=30, tf_channel_idx=0, channel_label="",
-                power_limits=None, show_ridge=False, recording_start_time="00:00"):
+                power_limits=None, show_ridge=False, recording_start_time="00:00", tf_cache=None):
         """Compute Morlet power for this_epoch and update the ImageItem.
+
+        tf_cache : dict or None
+            Per-epoch cache of the raw Morlet power (keyed by epoch index), owned by the
+            caller and cleared whenever a setting it depends on changes. A hit skips the
+            wavelet convolution; a miss computes it and stores the result. None disables
+            caching (always computes).
 
         Parameters
         ----------
@@ -145,12 +151,18 @@ class TFWidget(QWidget):
             if norm_median_linear is not None:
                 norm_median_linear = np.interp(freqs_for_compute, freqs, norm_median_linear)
 
-        # --- compute power on the full extended epoch signal -----------
-        signal    = eeg_data[tf_channel_idx][epoch_indices].astype(np.float64)
-        # normalize = display_mode in ("L2-Normalized Power", "Z-Standardized Power")
-        normalize = display_mode in ("Z-Standardized Power")
-        power_ext = compute_morlet_tf(signal, srate, freqs_for_compute,
-                                      L2normalize=normalize)  # (n_freqs, n_ext)
+        # --- compute power on the full extended epoch signal, reusing a cached
+        # result for this epoch when the caller's cache still holds one ---------
+        if tf_cache is not None and this_epoch in tf_cache:
+            power_ext = tf_cache[this_epoch]
+        else:
+            signal    = eeg_data[tf_channel_idx][epoch_indices].astype(np.float64)
+            # normalize = display_mode in ("L2-Normalized Power", "Z-Standardized Power")
+            normalize = display_mode in ("Z-Standardized Power")
+            power_ext = compute_morlet_tf(signal, srate, freqs_for_compute,
+                                          L2normalize=normalize)  # (n_freqs, n_ext)
+            if tf_cache is not None:
+                tf_cache[this_epoch] = power_ext
 
         # --- log10 power (always, regardless of frequency axis scale) --
         power_transformed = np.log10(np.maximum(power_ext, 1e-30))
@@ -294,27 +306,16 @@ class TFWidget(QWidget):
         self.axes.setYRange(0, n_freqs, padding=0)
 
     # ------------------------------------------------------------------
-    def draw_tf(self, eeg_data, times_and_indices, this_epoch, srate, freqs,
-                norm_median, norm_iqr, norm_rms, norm_median_linear=None, display_mode="Z-scored Power",
-                freq_scale="Logarithmic", freq_limits=None,
-                time_unit="Seconds", epoch_length=30, tf_channel_idx=0, channel_label="",
-                power_limits=None, show_ridge=False, recording_start_time="00:00"):
-        """First-time draw (called from redraw_gui)."""
-        self._render(eeg_data, times_and_indices, this_epoch, srate, freqs,
-                     norm_median, norm_iqr, norm_rms, norm_median_linear, display_mode, freq_scale, freq_limits,
-                     time_unit, epoch_length, tf_channel_idx, channel_label, power_limits, show_ridge,
-                     recording_start_time)
-
     def update_tf(self, eeg_data, times_and_indices, this_epoch, srate, freqs,
                   norm_median, norm_iqr, norm_rms, norm_median_linear=None, display_mode="Z-scored Power",
                   freq_scale="Logarithmic", freq_limits=None,
                   time_unit="Seconds", epoch_length=30, tf_channel_idx=0, channel_label="",
-                  power_limits=None, show_ridge=False, recording_start_time="00:00"):
-        """Lightweight update on every epoch change (called from refresh_gui)."""
+                  power_limits=None, show_ridge=False, recording_start_time="00:00", tf_cache=None):
+        """Update the TF panel for the displayed epoch (called from redraw_gui / refresh_gui)."""
         self._render(eeg_data, times_and_indices, this_epoch, srate, freqs,
                      norm_median, norm_iqr, norm_rms, norm_median_linear, display_mode, freq_scale, freq_limits,
                      time_unit, epoch_length, tf_channel_idx, channel_label, power_limits, show_ridge,
-                     recording_start_time)
+                     recording_start_time, tf_cache)
 
     def update_levels_only(self, levels):
         """Fast-path for colorbar limit changes: no Morlet recompute."""
