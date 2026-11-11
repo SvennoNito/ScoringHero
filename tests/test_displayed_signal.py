@@ -3,6 +3,7 @@ restore or recompute, and building displayed rows from raw rows by Signal_index.
 
 import numpy as np
 
+import eeg.displayed_signal as ds
 from config.channel_settings import default_channels, derive_channel, rename_channel
 from eeg.displayed_signal import EMPTY, PARTS, build_rows, busy_label, plan, renamed
 
@@ -114,6 +115,7 @@ def test_spectrogram_channel_selector_leaves_wavelet_untouched():
     general["Channel_for_spectogram"] = "EMG"
     p = plan(state, channels, general, None, False, {})
     assert p.compute == ("spectrogram",)
+    assert busy_label(p) == "Computing spectrogram…"
 
 
 def test_wavelet_limits_recompute_normalisation_and_wavelet_cache_only():
@@ -224,6 +226,77 @@ def test_busy_label_filtering_when_rows_are_built_computing_when_parts_recompute
     channels[3]["Filter_hp_enabled"] = False
     general["Periodogram_channel"] = "EMG"
     assert busy_label(plan(state, channels, general, None, False, {})) == "Computing…"
+
+
+def test_execute_reports_filtering_then_computing_spectrogram_as_it_runs(tmp_path, monkeypatch):
+    """_execute reports the busy label of each real step as it starts, so a plan
+    that both rebuilds a row and recomputes the spectrogram shows 'Filtering…'
+    first, then switches to 'Computing spectrogram…' once filtering is done."""
+    channels, general = _channels(), _general()
+    state = _settled(channels, general)
+    channels[0]["Flip_polarity"] = True  # C3: the spectrogram channel
+    p = plan(state, channels, general, None, False, {})
+    assert _built(p.rows) == [0] and p.compute == ("spectrogram",)
+
+    def fake_spectrogram(u):
+        u.power, u.freqs, u.freqsOI, u.swa = np.zeros(1), np.zeros(1), np.zeros(1), np.zeros(1)
+
+    monkeypatch.setattr(ds, "_COMPUTE", {**ds._COMPUTE, "spectrogram": fake_spectrogram})
+
+    class UI:
+        pass
+
+    ui = UI()
+    ui.filename = str(tmp_path / "recording")
+    ui.config = (general, channels)
+    ui.eeg_data = np.random.default_rng(0).standard_normal((4, 128 * 2))
+    ui.eeg_data_display = ui.eeg_data.copy()
+
+    class Store:
+        pass
+
+    store = Store()
+    store.state = state
+    store.disk = {}
+
+    reports = []
+    ds._execute(ui, store, p, reports.append)
+
+    assert reports == ["Filtering…", "Computing spectrogram…"]
+
+
+def test_busy_indicator_text_follows_the_running_step(loaded_ui, wait_loaded, monkeypatch):
+    """End-to-end: run_busy's indicator text changes from 'Filtering…' to
+    'Computing spectrogram…' as settings_changed actually carries out those steps."""
+    import utilities.busy_indicator as bi
+
+    ui = loaded_ui
+    texts = []
+    original_init = bi.BusyIndicator.__init__
+    original_set_text = bi.BusyIndicator.set_text
+
+    def spy_init(self, window, text):
+        texts.append(text)
+        original_init(self, window, text)
+
+    def spy_set_text(self, text):
+        texts.append(text)
+        original_set_text(self, text)
+
+    monkeypatch.setattr(bi.BusyIndicator, "__init__", spy_init)
+    monkeypatch.setattr(bi.BusyIndicator, "set_text", spy_set_text)
+
+    channels = ui.config[1]
+    spectrogram_channel = ui.config[0]["Channel_for_spectogram"]
+    for c in channels:
+        if c["Channel_name"] == spectrogram_channel:
+            c["Flip_polarity"] = True
+            break
+
+    ds.settings_changed(ui)
+    wait_loaded(ui)
+
+    assert texts[0] == "Filtering…" and "Computing spectrogram…" in texts
 
 
 def test_new_overlay_signal_rebuilds_overlay_rows_and_analysed_parts():

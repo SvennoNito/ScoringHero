@@ -145,7 +145,7 @@ def load_wrapper_busy(ui, datatype, extra_files, on_error):
     if resolutions is None:
         return
     run_busy(ui, "Loading recording…",
-             lambda: _load_heavy(ui, datatype, extra_files, resolutions),
+             lambda report: _load_heavy(ui, datatype, extra_files, resolutions),
              lambda loaded: _show_loaded(ui, loaded), on_error)
 
 
@@ -246,7 +246,7 @@ def add_signal_wrapper_busy(ui, filenames, on_error):
     if resolutions is None:
         return
     run_busy(ui, "Adding signal…",
-             lambda: _add_signal_heavy(ui, filenames, resolutions),
+             lambda report: _add_signal_heavy(ui, filenames, resolutions),
              lambda result: _show_added(ui, result), on_error)
 
 

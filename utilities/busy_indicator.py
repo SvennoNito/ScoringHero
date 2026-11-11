@@ -49,9 +49,17 @@ class BusyIndicator(QWidget):
         painter.setPen(QColor(255, 255, 255))
         painter.drawText(self.rect(), Qt.AlignCenter, self._text)
 
+    @Slot(str)
+    def set_text(self, text):
+        """Change the displayed text; safe to connect to a signal emitted from the
+        worker thread (Qt queues delivery onto this widget's own, GUI, thread)."""
+        self._text = text
+        self.update()
+
 
 class _Runner(QObject):
     finished = Signal(object, object)  # result, exception
+    label_changed = Signal(str)  # new busy-indicator text, reported by work_fn
 
     def __init__(self, handler):
         super().__init__()
@@ -65,7 +73,9 @@ class _Runner(QObject):
 
 
 def run_busy(ui, text, work_fn, on_done, on_error=None):
-    """Run work_fn() on a worker thread while a busy indicator covers the main window.
+    """Run work_fn(report) on a worker thread while a busy indicator covers the main
+    window. report(text) changes the indicator's text (thread-safe: queued onto the
+    GUI thread), so work_fn can name the step it is currently running.
 
     work_fn must be pure compute (no GUI objects). on_done(result) then runs on the
     GUI thread. On failure on_error(exception) runs on the GUI thread (default: an
@@ -87,11 +97,12 @@ def run_busy(ui, text, work_fn, on_done, on_error=None):
             QMessageBox.critical(window, "Error", str(error))
 
     runner = _Runner(finish)
+    runner.label_changed.connect(indicator.set_text)
     ui._busy_runners.add(runner)
 
     def target():
         try:
-            result, error = work_fn(), None
+            result, error = work_fn(runner.label_changed.emit), None
         except Exception as e:
             traceback.print_exc()
             result, error = None, e

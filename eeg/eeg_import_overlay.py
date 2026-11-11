@@ -35,7 +35,7 @@ def import_overlay_signal(ui, datatype):
 
     prefix, _ = os.path.splitext(filepath)
 
-    def work():
+    def work(report):
         eeg_data_ovl, srate_ovl, channel_names_ovl, _ = load_single(prefix, datatype)
         # Bring the overlay to the primary recording's rate before validation
         eeg_data_ovl = resample_to_rate(eeg_data_ovl, srate_ovl, ui.config[0]["Sampling_rate_hz"])

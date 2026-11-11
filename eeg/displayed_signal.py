@@ -107,14 +107,19 @@ def plan(state, channels, general, overlay_signal, analyse_overlay, cached):
     )
 
 
+def _part_label(part):
+    """Busy indicator text while part computes."""
+    return "Computing spectrogram…" if part == "spectrogram" else "Computing…"
+
+
 def busy_label(p):
-    """Busy indicator text for plan p; None when it holds no real work (no row to
-    build, only instant parts to recompute)."""
+    """Busy indicator text for the first real step plan p runs; None when it holds
+    no real work (no row to build, only instant parts to recompute). _execute
+    reports the text again, correctly, as each later step starts."""
     if None in p.rows or (p.overlay_rows is not None and None in p.overlay_rows):
         return "Filtering…"
-    if any(part not in INSTANT_PARTS for part in p.compute):
-        return "Computing…"
-    return None
+    real = [part for part in p.compute if part not in INSTANT_PARTS]
+    return _part_label(real[0]) if real else None
 
 
 def renamed(state, old_name, new_name):
@@ -229,9 +234,14 @@ def _store(ui):
     return store
 
 
-def _execute(ui, store, p):
-    """Carry out plan p (pure compute, no GUI objects: may run on a worker thread)."""
+def _execute(ui, store, p, report=None):
+    """Carry out plan p (pure compute, no GUI objects: may run on a worker thread).
+    report(text), if given, is called with the busy indicator text matching the
+    step about to run."""
+    report = report or (lambda text: None)
     channels, srate = ui.config[1], ui.config[0]["Sampling_rate_hz"]
+    if None in p.rows or (p.overlay_rows is not None and None in p.overlay_rows):
+        report("Filtering…")
     ui.eeg_data_display = _assembled(
         getattr(ui, "eeg_data_display", None), p.rows, ui.eeg_data, channels, srate)
     ui.eeg_data_display_ref = None if p.overlay_rows is None else _assembled(
@@ -245,6 +255,8 @@ def _execute(ui, store, p):
             for name, value in store.disk[part][1].items():
                 setattr(ui, name, value)
         elif part in p.compute:
+            if part not in INSTANT_PARTS:
+                report(_part_label(part))
             _COMPUTE[part](ui)
     if "spectrogram" in p.restore:
         ui.freqsOI = freqs_of_interest(ui.freqs, ui.config)
@@ -283,7 +295,7 @@ def settings_changed(ui, callback=None):
         _execute(ui, store, p)
         done()
     else:
-        run_busy(ui, label, lambda: _execute(ui, store, p), done)
+        run_busy(ui, label, lambda report: _execute(ui, store, p, report), done)
 
 
 def channel_renamed(ui, old_name, new_name):
