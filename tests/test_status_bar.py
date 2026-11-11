@@ -62,7 +62,7 @@ def test_stage_badge_shows_unscored_not_sure_and_comparison_disagreement(ui):
 def test_status_bar_shows_recording_name_and_comparison(ui):
     _jump(ui, 0)
     assert "EEG: example_data.mat" in _status_text(ui)
-    assert "Scoring: example_data.json" in _status_text(ui)
+    assert "Scoring: example_data.scoring.json" in _status_text(ui)
     assert "example_data" not in ui.PaintEventWidget.window().windowTitle()
     assert "Comparison" not in _status_text(ui)
     ui.scoring_comparison = Scoring(ui.numepo, ui.config[0]["Epoch_length_s"])
