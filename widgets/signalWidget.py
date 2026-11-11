@@ -122,6 +122,11 @@ class SignalWidget(QWidget):
         # Loop through channels
         self.axes.clear()
         self._center_line = None
+        # axes.clear() detaches every item, including event_boxes reused in place by
+        # draw_events (called after draw_signal on every redraw): re-add them so they
+        # don't silently vanish from the signal panel.
+        for box in self.event_boxes:
+            self.axes.addItem(box)
         if numchans_visible == 0:
             return
         for chan_counter, visible_counter in enumerate(index_visible_chans):

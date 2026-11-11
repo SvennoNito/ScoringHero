@@ -17,11 +17,14 @@ def _goto(ui, epoch):
 
 
 def _visible_regions(ui):
-    """(colour, (start, end)) of every currently visible event box, sorted."""
+    """(colour, (start, end)) of every currently visible event box, sorted. A box must
+    also actually be attached to the signal panel's scene: draw_signal's axes.clear()
+    detaches every item, and a reused-but-never-re-added box stays "visible" by its own
+    flag while rendering nothing."""
     return sorted(
         (tuple(box.brush.color().getRgb()), tuple(box.getRegion()))
         for box in ui.SignalWidget.event_boxes
-        if box.isVisible()
+        if box.isVisible() and box.scene() is not None
     )
 
 
@@ -81,3 +84,19 @@ def test_navigating_back_and_forth_updates_regions_without_leftovers(loaded_ui):
     _goto(ui, 0)
     assert _visible_regions(ui) == _expected_regions(ui, 0)
     assert len(_visible_regions(ui)) == 3
+
+
+def test_redraw_gui_keeps_regions_visible(loaded_ui):
+    """redraw_gui's draw_signal clears and rebuilds the signal panel's items (unlike
+    plain navigation's update_signal): a previously-created, reused event box must not
+    be silently left detached from the scene when that happens."""
+    from utilities.redraw_gui import redraw_gui
+
+    ui = loaded_ui
+    _clear_all_events(ui)
+    ui.edit_events(lambda events: events.add(3, [(5, 10)]))
+    _goto(ui, 0)
+    assert _visible_regions(ui) == _expected_regions(ui, 0) == [((255, 255, 102, 100), (5.0, 10.0))]
+
+    redraw_gui(ui)
+    assert _visible_regions(ui) == _expected_regions(ui, 0)
