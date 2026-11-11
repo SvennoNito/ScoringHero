@@ -19,6 +19,7 @@ from ui.setup_ui import setup_ui
 from utilities.next_epoch import next_epoch
 from utilities.prev_epoch import prev_epoch
 from eeg.load_wrapper import load_wrapper
+from eeg.datatypes import scoring_path
 from widgets import *
 from paint_event.rectangle_events import event_hotkey, erase_events_in_rectangles
 from scoring.write_scoring import write_scoring
@@ -189,7 +190,7 @@ class Ui_MainWindow(QMainWindow):
 
     def save_scoring(self):
         """Write the scoring file; a failure is reported in a message box and in the status bar."""
-        path = f"{self.filename}.json"
+        path = scoring_path(self)
         try:
             write_scoring(self.scoring, self.events, path)
             self.scoring_save_failed = False

@@ -22,8 +22,12 @@ from eeg.load_physio import (
 
 
 def _write_physio(directory, name, columns, units, rate_key, rate, rows):
-    """rows: list of [unix_timestamp, *channel_values]."""
-    sidecar = {rate_key: rate, "Columns": columns, "Units": units}
+    """rows: list of [unix_timestamp, *channel_values]. `units` maps column name ->
+    unit string, each becoming its own per-column sidecar entry (matching real
+    BIDS/Empatica sidecars, e.g. sidecar["bvp"] = {"Units": "nA"})."""
+    sidecar = {rate_key: rate, "Columns": columns}
+    for column, unit in (units or {}).items():
+        sidecar[column] = {"Units": unit}
     with open(directory / f"{name}.json", "w", encoding="utf-8") as f:
         json.dump(sidecar, f)
     with gzip.open(directory / f"{name}.tsv.gz", "wt") as f:
@@ -37,8 +41,8 @@ def _write_physio_event(directory, name, categorical_column, rows, levels=None, 
     sidecar = {"Columns": ["onset", categorical_column]}
     if levels is not None:
         sidecar["Levels"] = levels
-    if units is not None:
-        sidecar["Units"] = units
+    for column, unit in (units or {}).items():
+        sidecar[column] = {"Units": unit}
     with open(directory / f"{name}.json", "w", encoding="utf-8") as f:
         json.dump(sidecar, f)
     with gzip.open(directory / f"{name}.tsv.gz", "wt") as f:

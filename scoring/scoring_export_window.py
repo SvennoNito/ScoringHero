@@ -1,15 +1,16 @@
 import os
 from PySide6.QtWidgets import QFileDialog, QMessageBox
+from eeg.datatypes import scoring_path, strip_scoring_suffix
 from scoring_model.formats import FORMATS
 
 
 def scoring_export_window(ui):
     name_of_scoringfile, _ = QFileDialog.getSaveFileName(
-        None, "Write scoring file", os.path.join(ui.default_data_path, f'{ui.filename}.json'), "*json"
+        None, "Write scoring file", os.path.join(ui.default_data_path, os.path.basename(scoring_path(ui))), "*json"
     )
     if not name_of_scoringfile:
         return  # cancelled: nothing is written, the recording keeps its name
-    ui.filename, _ = os.path.splitext(name_of_scoringfile)
+    ui.filename = strip_scoring_suffix(ui, name_of_scoringfile)
     ui.default_data_path = os.path.dirname(name_of_scoringfile)
     ui.save_scoring()
 

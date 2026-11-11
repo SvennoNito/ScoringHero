@@ -68,18 +68,25 @@ def find_sampling_rate(sidecar):
     )
 
 
-def _column_scale(column, units):
+def _column_unit(sidecar, column):
+    """Unit declared for `column` in its own per-column sidecar entry (BIDS-style:
+    sidecar[column] == {"Description": ..., "Units": ...}, the shape real Empatica/BIDS
+    sidecars use). Empty string if the column or its Units key is absent."""
+    entry = sidecar.get(column)
+    return entry.get("Units", "") if isinstance(entry, dict) else ""
+
+
+def _column_scale(column, sidecar):
     """Seconds-per-unit factor for an absolute-clock column (unix_timestamp or onset)
-    from the sidecar's Units mapping (defaults to seconds if unspecified)."""
-    if not units:
+    from that column's own sidecar entry's Units key (defaults to seconds if
+    unspecified)."""
+    unit = _column_unit(sidecar, column)
+    if not unit:
         return 1.0
-    for key, value in units.items():
-        if _normalize_key(key) == _normalize_key(column):
-            normalized = _normalize_key(value)
-            if normalized not in _TIME_UNIT_TO_SECONDS:
-                raise ValueError(f"Unrecognized {column} unit: {value!r}")
-            return _TIME_UNIT_TO_SECONDS[normalized]
-    return 1.0
+    normalized = _normalize_key(unit)
+    if normalized not in _TIME_UNIT_TO_SECONDS:
+        raise ValueError(f"Unrecognized {column} unit: {unit!r}")
+    return _TIME_UNIT_TO_SECONDS[normalized]
 
 
 def _is_event_columns(columns):
@@ -307,12 +314,11 @@ def parse_physio_file(tsv_gz_path, srate=None, channel_names=None):
     channel_names = list(columns[1:])
     if not channel_names:
         raise ValueError(f"Sidecar JSON '{os.path.basename(sidecar_path)}' declares no signal columns")
-    units_map = sidecar.get("Units", {}) or {}
-    channel_units = [units_map.get(name_, "") for name_ in channel_names]
+    channel_units = [_column_unit(sidecar, name_) for name_ in channel_names]
 
     raw = _read_numeric_rows(tsv_gz_path, len(columns))
 
-    scale = _column_scale(TIMESTAMP_COLUMN, units_map)
+    scale = _column_scale(TIMESTAMP_COLUMN, sidecar)
     timestamps = raw[:, 0] * scale
     data = np.ascontiguousarray(raw[:, 1:].T)
 
@@ -335,7 +341,6 @@ def parse_physio_events_file(tsv_gz_path):
             f"Sidecar JSON '{os.path.basename(sidecar_path)}' is not a recognized Event "
             f"shape (expected 'Columns': ['{ONSET_COLUMN}', <categorical column>])"
         )
-    units_map = sidecar.get("Units", {}) or {}
     levels = {str(k): v for k, v in (sidecar.get("Levels", {}) or {}).items()}
 
     rows = _read_text_rows(tsv_gz_path)
@@ -346,7 +351,7 @@ def parse_physio_events_file(tsv_gz_path):
                 f"'{name}' has {len(row)} columns, but sidecar declares {len(columns)}"
             )
 
-    scale = _column_scale(ONSET_COLUMN, units_map)
+    scale = _column_scale(ONSET_COLUMN, sidecar)
     timestamps = np.array([float(row[0]) for row in rows], dtype=float) * scale
     values = [row[1] for row in rows]
 

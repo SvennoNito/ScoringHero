@@ -9,7 +9,7 @@ from scoring_model.formats import load_scoringhero
 from scoring_model.scoring import Scoring
 from widgets.resolveDialog import resolve_loaded
 from scoring_model.event_records import events_from_records
-from .datatypes import DATATYPES
+from .datatypes import DATATYPES, scoring_path
 from .load_physio import (
     LengthMismatch,
     add_physio_batch_with_resolutions,
@@ -125,6 +125,7 @@ def load_wrapper(ui, datatype, extra_files=None):
     for the example recording, never a user file pick): a resolution ValueError is
     allowed to propagate, as callers/tests of this entry point already expect."""
     _reset_for_new_recording(ui)
+    ui.datatype = datatype
     resolutions = _resolve_physio_ambiguities(ui, datatype, extra_files)
     if resolutions is None:
         return
@@ -135,6 +136,7 @@ def load_wrapper(ui, datatype, extra_files=None):
 def load_wrapper_busy(ui, datatype, extra_files, on_error):
     """Load with the heavy step off the GUI thread and a busy indicator on top."""
     _reset_for_new_recording(ui)
+    ui.datatype = datatype
     try:
         resolutions = _resolve_physio_ambiguities(ui, datatype, extra_files)
     except ValueError as e:
@@ -199,8 +201,8 @@ def _load_heavy(ui, datatype, extra_files, resolutions):
         ui.config[0]["Sampling_rate_hz"],
         ui.config[0]["Epoch_length_s"],
     )
-    scoring_path = f"{ui.filename}.json"
-    loaded = load_scoringhero(scoring_path) if os.path.exists(scoring_path) else None
+    path = scoring_path(ui)
+    loaded = load_scoringhero(path) if os.path.exists(path) else None
 
     times_vector(ui)
     return loaded
@@ -293,8 +295,9 @@ def _show_added(ui, result):
     appended eeg_data/channels/rate (if the batch had a Signal file; a resampled-up
     existing recording invalidates any loaded overlay signal and the cached filter
     window, same reasoning as a fresh load), assign the batch's Event values into the
-    already-open recording's ui.events, and rebuild the displayed signal and analysis
-    data."""
+    already-open recording's ui.events, redraw the hypnogram's events explicitly (an
+    Event-only batch touches no channels, so settings_changed alone would otherwise
+    skip the hypnogram), and rebuild the displayed signal and analysis data."""
     extend_requested = False
     if isinstance(result, LengthMismatch):
         resolved = _resolve_length_mismatch(ui, result)
@@ -329,4 +332,9 @@ def _show_added(ui, result):
             clear_comparison(ui)
 
     assign_physio_events(ui, event_values, epoch_length_s)
+    # settings_changed's redraw is lean (redraw_gui, no hypnogram) when the batch
+    # touched no channels (an Event-only Add): redraw the hypnogram's events
+    # unconditionally so newly added events show up without requiring a channel
+    # change to force the full redraw_all path.
+    ui.HypnogramWidget.update_events(ui)
     settings_changed(ui, lambda: apply_tf_visibility(ui))

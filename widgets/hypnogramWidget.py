@@ -63,6 +63,8 @@ class HypnogramWidget(QWidget):
         )
         self.kernel = 100
         self.comparison_items = []
+        self.event_items = []
+        self.times = np.zeros(0)
 
     def draw_hypnogram(self, ui):
         self.axes.clear()

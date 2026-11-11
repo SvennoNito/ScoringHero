@@ -57,7 +57,10 @@ def load_scoringhero(path):
     unscored epochs, included); events are returned untouched. The stored digit is
     ignored: the stage name wins. Unknown stage names are listed."""
     with open(path, "r") as file:
-        records, events = json.load(file)
+        data = json.load(file)
+    if not (isinstance(data, list) and len(data) == 2):
+        raise ValueError(f"'{path}' is not a ScoringHero scoring file: expected [records, events].")
+    records, events = data
     return Loaded(records, events=events, unrecognised=unknown_stages(records))
 
 
