@@ -59,3 +59,62 @@ def test_epoch_dialog_says_only_slot0_marks_artefacts(loaded_ui):
     d = import_module.EpochEventImportDialog()
     texts = " ".join(label.text() for label in d.findChildren(import_module.QLabel))
     assert "artefact" in texts and "slot 0" in texts
+
+
+def test_load_scoring_of_scoring_json_then_edit_has_no_double_suffix(loaded_ui, monkeypatch):
+    ui, e = loaded_ui, _epolen(loaded_ui)
+    path = f"{ui.filename}.scoring.json"
+    monkeypatch.setattr(import_module.QFileDialog, "getOpenFileName", lambda *a, **k: (path, ""))
+    import_module.scoring_import_window(ui, "scoringhero")
+    assert ui.filename == path[: -len(".scoring.json")]
+    ui.edit_events(lambda ev: add_records(ev, artefact_flag_records([1] + [0] * (ui.numepo - 1), 1, "F1", e)))
+    assert os.path.exists(f"{ui.filename}.scoring.json")
+    assert not os.path.exists(f"{ui.filename}.scoring.scoring.json")
+
+
+def test_load_scoring_of_legacy_json_then_edit_migrates_to_scoring_json(loaded_ui, monkeypatch, tmp_path):
+    ui, e = loaded_ui, _epolen(loaded_ui)
+    legacy_path = str(tmp_path / "legacy.json")
+    records = [{"stage": "Wake"} for _ in range(ui.numepo)]
+    with open(legacy_path, "w") as f:
+        json.dump([records, []], f)
+    legacy_bytes_before = open(legacy_path, "rb").read()
+    monkeypatch.setattr(import_module.QFileDialog, "getOpenFileName", lambda *a, **k: (legacy_path, ""))
+    import_module.scoring_import_window(ui, "scoringhero")
+    assert ui.filename == legacy_path[: -len(".json")]
+    ui.edit_events(lambda ev: add_records(ev, artefact_flag_records([1] + [0] * (ui.numepo - 1), 1, "F1", e)))
+    assert os.path.exists(f"{ui.filename}.scoring.json")
+    assert open(legacy_path, "rb").read() == legacy_bytes_before  # legacy file untouched
+
+
+def test_write_scoring_file_filter_is_valid_and_default_name_is_scoring_json(loaded_ui, monkeypatch):
+    ui = loaded_ui
+    captured = {}
+
+    def fake_get_save(*a, **k):
+        captured["default_name"] = a[2]
+        captured["filter"] = a[3]
+        return (a[2], "")
+
+    monkeypatch.setattr(export_module.QFileDialog, "getSaveFileName", fake_get_save)
+    export_module.scoring_export_window(ui)
+    assert captured["default_name"].endswith(".scoring.json")
+    assert "*.scoring.json" in captured["filter"] and "*.json" in captured["filter"]
+
+
+def test_write_scoring_file_round_trips_user_chosen_scoring_json_name(loaded_ui, monkeypatch, tmp_path):
+    ui = loaded_ui
+    chosen = str(tmp_path / "chosen.scoring.json")
+    monkeypatch.setattr(export_module.QFileDialog, "getSaveFileName", lambda *a, **k: (chosen, ""))
+    export_module.scoring_export_window(ui)
+    assert ui.filename == str(tmp_path / "chosen")
+    assert os.path.exists(chosen)
+
+
+def test_write_scoring_file_round_trips_user_chosen_legacy_json_name(loaded_ui, monkeypatch, tmp_path):
+    ui = loaded_ui
+    chosen = str(tmp_path / "chosen.json")
+    monkeypatch.setattr(export_module.QFileDialog, "getSaveFileName", lambda *a, **k: (chosen, ""))
+    export_module.scoring_export_window(ui)
+    assert ui.filename == str(tmp_path / "chosen")
+    assert os.path.exists(str(tmp_path / "chosen.scoring.json"))

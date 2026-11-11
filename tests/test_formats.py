@@ -31,6 +31,7 @@ def test_table_lists_every_format_with_label_and_filter():
     assert list(FORMATS) == ["scoringhero", "vis", "yasa", "sleeptrip", "sleepyland", "gssc"]
     assert FORMATS["vis"].file_filter == "*.vis"
     assert FORMATS["sleepyland"].file_filter == "*.annot"
+    assert FORMATS["scoringhero"].file_filter == "*.scoring.json *.json"
     assert all(f.label and callable(f.loader) and callable(f.writer) for f in FORMATS.values())
 
 

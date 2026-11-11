@@ -6,7 +6,8 @@ from scoring_model.formats import FORMATS
 
 def scoring_export_window(ui):
     name_of_scoringfile, _ = QFileDialog.getSaveFileName(
-        None, "Write scoring file", os.path.join(ui.default_data_path, os.path.basename(scoring_path(ui))), "*json"
+        None, "Write scoring file", os.path.join(ui.default_data_path, os.path.basename(scoring_path(ui))),
+        "*.scoring.json *.json",
     )
     if not name_of_scoringfile:
         return  # cancelled: nothing is written, the recording keeps its name

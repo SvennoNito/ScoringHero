@@ -333,7 +333,7 @@ class Format:
 FORMATS = {
     f.name: f
     for f in [
-        Format("scoringhero", "ScoringHero (.json)", "*.json", load_scoringhero, write_scoringhero),
+        Format("scoringhero", "ScoringHero (.json)", "*.scoring.json *.json", load_scoringhero, write_scoringhero),
         Format("vis", "Zurich Scoring (.vis)", "*.vis", load_vis, write_vis),
         Format("yasa", "YASA (.txt)", "*.txt", load_yasa, write_yasa),
         Format("sleeptrip", "Sleeptrip (.csv)", "*.csv", load_sleeptrip, write_sleeptrip),
