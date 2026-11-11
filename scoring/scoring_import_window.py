@@ -3,6 +3,7 @@ from PySide6.QtWidgets import (
     QFileDialog, QMessageBox, QDialog, QVBoxLayout, QHBoxLayout,
     QLabel, QComboBox, QPushButton, QScrollArea, QWidget
 )
+from eeg.datatypes import strip_scoring_suffix
 from scoring_model.event_records import (
     add_records, artefact_flag_records, events_from_records, sleeptrip_event_records,
 )
@@ -175,7 +176,10 @@ def scoring_import_window(ui, filetype):
     if scoring is None:
         return  # cancelled: nothing changes
 
-    ui.filename, _ = os.path.splitext(name_of_scoringfile)
+    if filetype == "scoringhero":
+        ui.filename = strip_scoring_suffix(ui, name_of_scoringfile)
+    else:
+        ui.filename, _ = os.path.splitext(name_of_scoringfile)
     ui.scoring = scoring
 
     if filetype == "scoringhero":
