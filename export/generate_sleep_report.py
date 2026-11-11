@@ -13,14 +13,17 @@ Run:
     uv run export/generate_sleep_report.py
     python generate_sleep_report.py      # if dependencies are installed globally
 """
-
 import argparse
 import glob as _glob
 import io
 import json
 import os
+import sys
 import tempfile
 from fractions import Fraction
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -31,6 +34,8 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
 from reportlab.pdfgen import canvas
 from PIL import Image
+
+from eeg.datatypes import SCORING_SUFFIX, LEGACY_SCORING_SUFFIX, resolve_scoring_path
 
 # =============================================================================
 #  OPTIONS  — set these before running
@@ -692,9 +697,10 @@ def process_file(edf_file, scoring_file, output_pdf, report_name):
     print(f'Report saved: {output_pdf}')
 
 
-def _paths_from_json(json_path):
-    """Derive EDF path, output PDF path, and report name from a JSON scoring file path."""
-    stem = os.path.splitext(os.path.basename(json_path))[0]   # e.g. sub-hpmam003_ses-S1_..._Checked
+def _paths_from_prefix(prefix):
+    """Derive EDF path, output PDF path, and report name from a recording prefix
+    (a scoring file path with the '.scoring.json' or legacy '.json' suffix stripped)."""
+    stem = os.path.basename(prefix)                             # e.g. sub-hpmam003_ses-S1_..._Checked
     base = stem.replace('_Checked', '')                         # e.g. sub-hpmam003_ses-S1_...
     edf_path    = os.path.join(EDF_DIR,    base + '_filtered.edf')
     output_path = os.path.join(OUTPUT_DIR, base + '.pdf')
@@ -702,33 +708,58 @@ def _paths_from_json(json_path):
     return edf_path, output_path, report_name
 
 
+def _recording_prefixes_in(json_dir):
+    """Recording prefixes found in `json_dir`: one per '<prefix>.scoring.json' or
+    legacy '<prefix>.json', deduplicated so a recording with both is listed once."""
+    scoring_files = _glob.glob(os.path.join(json_dir, '*' + SCORING_SUFFIX))
+    legacy_files = [f for f in _glob.glob(os.path.join(json_dir, '*' + LEGACY_SCORING_SUFFIX))
+                     if not f.endswith(SCORING_SUFFIX)]
+    prefixes = {f[: -len(SCORING_SUFFIX)] for f in scoring_files}
+    prefixes |= {f[: -len(LEGACY_SCORING_SUFFIX)] for f in legacy_files}
+    return sorted(prefixes)
+
+
 # =============================================================================
 #  ENTRY POINT
 # =============================================================================
 
-if __name__ == '__main__':
+def main(argv=None):
     parser = argparse.ArgumentParser(description='Generate sleep report PDF(s).')
-    parser.add_argument('--json', metavar='FILE',
-                        help='Path to a single scoring JSON file (single-file mode). '
-                             'Omit to process all JSON files in JSON_DIR (batch mode).')
+    parser.add_argument('--recording', metavar='PREFIX',
+                        help="Recording prefix (scoring file path without '.scoring.json' or "
+                             "legacy '.json') in single-file mode. Omit to process every "
+                             "recording found in JSON_DIR (batch mode).")
     parser.add_argument('--overwrite', action='store_true',
                         help='In batch mode, overwrite PDFs that already exist (default: skip).')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    if args.json:
+    if args.recording:
         # Single-file mode
-        edf_path, output_path, report_name = _paths_from_json(args.json)
-        process_file(edf_path, args.json, output_path, report_name)
+        scoring_file = resolve_scoring_path(args.recording)
+        if scoring_file is None:
+            raise FileNotFoundError(
+                f"No scoring file found for '{args.recording}' "
+                f"(looked for '{SCORING_SUFFIX}' and legacy '{LEGACY_SCORING_SUFFIX}')."
+            )
+        edf_path, output_path, report_name = _paths_from_prefix(args.recording)
+        process_file(edf_path, scoring_file, output_path, report_name)
     else:
-        # Batch mode — iterate over all JSON files in JSON_DIR
-        json_files = sorted(_glob.glob(os.path.join(JSON_DIR, '*.json')))
-        print(f'Found {len(json_files)} JSON file(s) in {JSON_DIR}')
-        for json_path in json_files:
-            edf_path, output_path, report_name = _paths_from_json(json_path)
+        # Batch mode — iterate over all recordings found in JSON_DIR
+        prefixes = _recording_prefixes_in(JSON_DIR)
+        print(f'Found {len(prefixes)} recording(s) in {JSON_DIR}')
+        for prefix in prefixes:
+            scoring_file = resolve_scoring_path(prefix)
+            if scoring_file is None:
+                continue
+            edf_path, output_path, report_name = _paths_from_prefix(prefix)
             if not os.path.exists(edf_path):
                 print(f'[SKIP] EDF not found: {edf_path}')
                 continue
             if not args.overwrite and os.path.exists(output_path):
                 print(f'[SKIP] PDF already exists: {output_path}')
                 continue
-            process_file(edf_path, json_path, output_path, report_name)
+            process_file(edf_path, scoring_file, output_path, report_name)
+
+
+if __name__ == '__main__':
+    main()

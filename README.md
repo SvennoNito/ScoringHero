@@ -245,7 +245,7 @@ Epoch-count and stage-name mismatches are checked for every format: one extra/mi
 <details>
 <summary><strong>Native JSON schema</strong></summary>
 
-Saved as `{filename}.json` next to the EEG: `[ <stages>, <annotations> ]`. Physio recordings are BIDS, so `{filename}.json` is already the signal's metadata sidecar; physio scoring is saved as `{filename}.scoring.json` instead.
+Saved next to the EEG as `{filename}.scoring.json`: `[ <stages>, <annotations> ]`. A plain `{filename}.json` from older versions is still read as a scoring file if it is one (e.g. not a physio BIDS sidecar of the same name); anything else of that name is not a scoring file.
 
 ```json
 {"epoch": 1, "start": 0, "end": 30, "stage": "N2", "digit": -2,
