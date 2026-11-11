@@ -63,15 +63,21 @@ class SignalWidget(QWidget):
             pill.refresh()
 
     def draw_events(self, events, this_epoch):
-        """Draw a box for every event of `events` that overlaps the 0-based epoch."""
-        for box in self.event_boxes:
-            self.axes.removeItem(box)
-        self.event_boxes = []
-        for slot, start, end in events.events_in_epoch(this_epoch):
-            box = pg.LinearRegionItem(brush=events.colour(slot), pen=pg.mkPen(color=(0, 0, 0), width=3))
-            box.setRegion([start, end])
+        """Show a box, positioned and coloured, for every event of `events` that overlaps
+        the 0-based epoch; existing boxes are repositioned, recoloured and shown or hidden
+        in place, new ones made only when more are needed than exist."""
+        spans = events.events_in_epoch(this_epoch)
+        while len(self.event_boxes) < len(spans):
+            box = pg.LinearRegionItem(pen=pg.mkPen(color=(0, 0, 0), width=3))
             self.axes.addItem(box)
             self.event_boxes.append(box)
+        for box, (slot, start, end) in zip(self.event_boxes, spans):
+            box.setBrush(events.colour(slot))
+            box.setRegion([start, end])
+            box.update()
+            box.setVisible(True)
+        for box in self.event_boxes[len(spans):]:
+            box.setVisible(False)
 
     def _overlay_pen(self, config, visible_counter):
         return pg.mkPen(color=(95, 110, 145), width=config[1][visible_counter]["Line_width"])
