@@ -71,7 +71,8 @@ def _part_inputs(rows, general, source):
         "spectrogram": (channel("Channel_for_spectogram"), epoching, source),
         "wavelet_normalisation": (channel("Wavelet_channel"), epoching, source, wavelet_limits),
         "epoch_periodograms": (channel("Periodogram_channel"), epoching, source),
-        "wavelet_cache": (channel("Wavelet_channel"), epoching, wavelet_limits, source),
+        "wavelet_cache": (channel("Wavelet_channel"), epoching, wavelet_limits, source,
+                          general.get("Wavelet_frequency_scale"), general.get("Wavelet_display_mode")),
     }
 
 
