@@ -1,34 +1,15 @@
-import os
-
 import numpy as np
 
+from .edf_header import calibrate, read_header, sample_span
 from .load_edf import to_common_rate
-from .units import normalize_unit
-
-ANNOTATION_LABELS = ("EDF Annotations", "BDF Annotations")
-
-# Per-signal header fields: (byte offset within one signal's 256 header bytes, width).
-# The file stores each field for all signals before the next field.
-LABEL = (0, 16)
-DIMENSION = (96, 8)
-PHYSICAL_MIN, PHYSICAL_MAX, DIGITAL_MIN, DIGITAL_MAX = (104, 8), (112, 8), (120, 8), (128, 8)
-SAMPLES_PER_RECORD = (216, 8)
 
 
-def _fields(header, field, n_sig):
-    """The header field of every signal."""
-    offset, width = field
-    start = offset * n_sig
-    return [header[start + i * width:start + (i + 1) * width].decode("ascii", "replace").strip()
-            for i in range(n_sig)]
-
-
-def _decode_24bit(raw, n_records, n_samples):
-    """Little-endian 24-bit two's complement samples of one signal -> int array (flat)."""
-    b = raw.reshape(n_records, n_samples, 3).astype(np.int32)
-    digital = b[:, :, 0] | (b[:, :, 1] << 8) | (b[:, :, 2] << 16)
+def _decode_24bit(raw):
+    """Little-endian 24-bit two's complement samples (..., 3) -> int32 array."""
+    b = raw.astype(np.int32)
+    digital = b[..., 0] | (b[..., 1] << 8) | (b[..., 2] << 16)
     digital[digital >= 1 << 23] -= 1 << 24
-    return digital.reshape(-1)
+    return digital
 
 
 def load_bdf(filename_prefix):
@@ -40,35 +21,22 @@ def load_bdf(filename_prefix):
     """
     path = f"{filename_prefix}.bdf"
     with open(path, "rb") as f:
-        fixed = f.read(256)
-        if fixed[0] != 0xFF or fixed[1:8] != b"BIOSEMI":
-            raise ValueError("Not a BDF file (missing BIOSEMI header).")
-        n_sig = int(fixed[252:256])
-        record_s = float(fixed[244:252])
-        header = f.read(256 * n_sig)
+        magic = f.read(8)
+    if magic[0] != 0xFF or magic[1:8] != b"BIOSEMI":
+        raise ValueError("Not a BDF file (missing BIOSEMI header).")
 
-    labels = _fields(header, LABEL, n_sig)
-    dims = _fields(header, DIMENSION, n_sig)
-    pmin, pmax, dmin, dmax = (np.array(_fields(header, field, n_sig), dtype=float)
-                              for field in (PHYSICAL_MIN, PHYSICAL_MAX, DIGITAL_MIN, DIGITAL_MAX))
-    n_samples = np.array(_fields(header, SAMPLES_PER_RECORD, n_sig), dtype=int)
+    header = read_header(path, bytes_per_sample=3)
+    record_samples = int(header.n_samples.sum())
+    raw = np.memmap(path, np.uint8, "r", offset=header.header_bytes,
+                    shape=(header.n_records, record_samples, 3))
 
-    header_bytes = 256 * (n_sig + 1)
-    record_bytes = 3 * int(n_samples.sum())
-    n_records = (os.path.getsize(path) - header_bytes) // record_bytes
-    raw = np.memmap(path, np.uint8, "r", offset=header_bytes, shape=(n_records, record_bytes))
-
-    keep = [i for i in range(n_sig) if labels[i] not in ANNOTATION_LABELS]
-    if not keep:
-        raise ValueError("The BDF file holds no signals.")
-    ends = 3 * np.cumsum(n_samples)
     signals, rates, units = [], [], []
-    for i in keep:
-        digital = _decode_24bit(raw[:, ends[i] - 3 * n_samples[i]:ends[i]], n_records, n_samples[i])
-        gain = (pmax[i] - pmin[i]) / (dmax[i] - dmin[i])
-        signals.append((digital - dmin[i]) * gain + pmin[i])
-        rates.append(n_samples[i] / record_s)
-        units.append(normalize_unit(dims[i]))
+    for i in header.keep:
+        first, last = sample_span(header, i)
+        digital = _decode_24bit(raw[:, first:last])
+        signals.append(calibrate(digital, header, i).reshape(-1))
+        rates.append(header.n_samples[i] / header.record_s)
+        units.append(header.units[i])
 
     eeg_data, srate = to_common_rate(signals, rates, units)
-    return eeg_data, srate, [labels[i] for i in keep], units
+    return eeg_data, srate, [header.labels[i] for i in header.keep], units

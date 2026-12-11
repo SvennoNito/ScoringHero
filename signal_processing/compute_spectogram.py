@@ -1,5 +1,6 @@
 import numpy as np
-from scipy.signal import welch
+
+from .welch_psd import welch_psd
 
 
 def compute_spectogram(eeg_data, times, srate, channel, epolen, winlen=4):
@@ -16,21 +17,13 @@ def compute_spectogram(eeg_data, times, srate, channel, epolen, winlen=4):
     required_len = window_positions[-1, -1] + 1
 
     channel_data = eeg_data[channel]
-    epoch_indices = np.stack([t[1][:required_len] for t in times])  # (n_epochs, required_len)
-    epoch_signal = channel_data[epoch_indices]  # (n_epochs, required_len)
-    segments = epoch_signal[:, window_positions]  # (n_epochs, n_windows, nperseg)
+    starts = getattr(times, "starts", None)
+    if starts is None:  # a plain list of (times, indices, border) tuples
+        starts = np.array([t[1][0] for t in times])
+    # one gather straight into (n_epochs, n_windows, nperseg)
+    segments = channel_data[starts[:, None, None] + window_positions]
 
-    freqs, psd = welch(
-        segments,
-        fs=srate,
-        window="hann",
-        nperseg=nperseg,
-        detrend="constant",
-        return_onesided=True,
-        scaling="density",
-        average="mean",
-        axis=-1,
-    )
+    freqs, psd = welch_psd(segments, srate, nperseg, noverlap=0)
     power = psd.mean(axis=1)
 
     return power, freqs

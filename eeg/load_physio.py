@@ -15,6 +15,7 @@ Qt-aware caller supply the answer per file (see eeg.load_wrapper).
 """
 
 import gzip
+import io
 import json
 import os
 from collections import namedtuple
@@ -95,15 +96,17 @@ def _is_event_columns(columns):
 
 
 class ParsedPhysioFile:
-    """One parsed Signal .tsv.gz + sidecar JSON: channel names/units/native rate,
-    absolute timestamps in seconds, and per-channel data (n_channels x n_samples)."""
+    """One parsed Signal .tsv.gz + sidecar JSON: channel names/units/native rate, the
+    absolute timestamp of its first sample in seconds (all the batch alignment needs;
+    the rest of the timestamp column is never converted), and per-channel data
+    (n_channels x n_samples)."""
 
-    def __init__(self, filename, channel_names, units, srate, timestamps, data):
+    def __init__(self, filename, channel_names, units, srate, start_time, data):
         self.filename = filename
         self.channel_names = channel_names
         self.units = units
         self.srate = srate
-        self.timestamps = timestamps
+        self.start_time = start_time
         self.data = data
 
 
@@ -245,24 +248,33 @@ def _is_header_row(cells):
         return True
 
 
-def _read_numeric_rows(tsv_gz_path, n_columns):
-    """Read a .tsv.gz file's tab-separated numeric rows as an (n_rows x n_columns)
-    array, skipping a leading header row if present. Raises ValueError with a clear
+def _read_signal_rows(tsv_gz_path, n_columns):
+    """Read a Signal .tsv.gz file's tab-separated numeric rows, skipping a leading
+    header row if present. Returns (first_timestamp, data) with data as
+    (n_columns - 1) x n_rows: only the signal columns are converted, since alignment
+    needs the timestamp column's first value only. Raises ValueError with a clear
     message if the file can't be read or its column count doesn't match `n_columns`."""
     name = os.path.basename(tsv_gz_path)
     try:
-        with gzip.open(tsv_gz_path, "rt") as f:
-            lines = [line for line in f if line.strip()]
+        with gzip.open(tsv_gz_path, "rb") as f:
+            buffer = f.read()
     except OSError as e:
         raise ValueError(f"Could not read '{name}': {e}") from e
-    if lines and _is_header_row(lines[0].rstrip("\n").split("\t")):
-        lines = lines[1:]
-    raw = np.loadtxt(lines, delimiter="\t")
-    if raw.ndim == 1:
-        raw = raw.reshape(1, -1)
-    if raw.shape[1] != n_columns:
-        raise ValueError(f"'{name}' has {raw.shape[1]} columns, but expected {n_columns}")
-    return raw
+
+    body = buffer.lstrip(b"\r\n")
+    first_line, _, rest = body.partition(b"\n")
+    cells = first_line.decode().rstrip("\r").split("\t")
+    if _is_header_row(cells):
+        body = rest.lstrip(b"\r\n")
+        first_line, _, _ = body.partition(b"\n")
+        cells = first_line.decode().rstrip("\r").split("\t")
+    if not first_line.strip():
+        raise ValueError(f"'{name}' has no data rows")
+    if len(cells) != n_columns:
+        raise ValueError(f"'{name}' has {len(cells)} columns, but expected {n_columns}")
+
+    data = np.loadtxt(io.BytesIO(body), delimiter="\t", usecols=range(1, n_columns), ndmin=2)
+    return float(cells[0]), np.ascontiguousarray(data.T)
 
 
 def _read_text_rows(tsv_gz_path):
@@ -293,11 +305,9 @@ def parse_physio_file(tsv_gz_path, srate=None, channel_names=None):
     """
     if srate is not None and channel_names is not None:
         channel_names = list(channel_names)
-        raw = _read_numeric_rows(tsv_gz_path, len(channel_names) + 1)
-        timestamps = raw[:, 0]
-        data = np.ascontiguousarray(raw[:, 1:].T)
+        start_time, data = _read_signal_rows(tsv_gz_path, len(channel_names) + 1)
         channel_units = [""] * len(channel_names)
-        return ParsedPhysioFile(tsv_gz_path, channel_names, channel_units, srate, timestamps, data)
+        return ParsedPhysioFile(tsv_gz_path, channel_names, channel_units, srate, start_time, data)
 
     sidecar_path = _sidecar_path(tsv_gz_path)
     sidecar = _read_sidecar(tsv_gz_path)
@@ -316,13 +326,10 @@ def parse_physio_file(tsv_gz_path, srate=None, channel_names=None):
         raise ValueError(f"Sidecar JSON '{os.path.basename(sidecar_path)}' declares no signal columns")
     channel_units = [_column_unit(sidecar, name_) for name_ in channel_names]
 
-    raw = _read_numeric_rows(tsv_gz_path, len(columns))
+    start_time, data = _read_signal_rows(tsv_gz_path, len(columns))
+    start_time *= _column_scale(TIMESTAMP_COLUMN, sidecar)
 
-    scale = _column_scale(TIMESTAMP_COLUMN, sidecar)
-    timestamps = raw[:, 0] * scale
-    data = np.ascontiguousarray(raw[:, 1:].T)
-
-    return ParsedPhysioFile(tsv_gz_path, channel_names, channel_units, srate, timestamps, data)
+    return ParsedPhysioFile(tsv_gz_path, channel_names, channel_units, srate, start_time, data)
 
 
 def parse_physio_events_file(tsv_gz_path):
@@ -402,14 +409,14 @@ def _align_physio_batch(parsed_signal, parsed_events, srate=None):
     matching load_physio_batch's return shape. A caller appending onto an
     already-open recording (see add_physio_batch_with_resolutions) passes an explicit
     `srate` so every Signal file lands on the same rate as the open recording."""
-    anchor = min(p.timestamps[0] for p in (*parsed_signal, *parsed_events))
+    anchor = min([p.start_time for p in parsed_signal] + [p.timestamps[0] for p in parsed_events])
 
     if parsed_signal:
         target_srate = srate if srate is not None else int(round(max(p.srate for p in parsed_signal)))
         aligned = []
         for p in parsed_signal:
             data = resample_to_rate(p.data, p.srate, target_srate)
-            offset = int(round((p.timestamps[0] - anchor) * target_srate))
+            offset = int(round((p.start_time - anchor) * target_srate))
             if offset > 0:
                 data = np.pad(data, ((0, 0), (offset, 0)), mode="constant")
             aligned.append(data)

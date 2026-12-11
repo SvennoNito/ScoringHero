@@ -1,8 +1,8 @@
-from scipy.signal import welch
 from scipy.ndimage import uniform_filter1d
 import numpy as np
 from .trim_power import trim_power
 from .min_max_scale import min_max_scale
+from .welch_psd import welch_psd
 from utilities.overlay_state import get_active_analysis_data
 
 
@@ -23,30 +23,27 @@ def precompute_all_epoch_periodograms(ui):
     signal = get_active_analysis_data(ui)[channel_idx, :]
     srate = int(ui.config[0]["Sampling_rate_hz"])
 
-    power_list = []
-    freqs = None
+    starts = np.asarray(ui.times.starts[:ui.numepo])
+    lengths = np.asarray(ui.times.ends[:ui.numepo]) - starts
 
-    for epoch_idx in range(ui.numepo):
-        _, epoch_indices, _ = ui.times[epoch_idx]
-        epoch_signal = signal[epoch_indices].astype(float)
+    def welch_of(data):
+        return welch_psd(data, srate, min(data.shape[-1], 2 * srate))
 
-        freqs_epoch, power_epoch = welch(
-            epoch_signal,
-            fs=srate,
-            window="hann",
-            nperseg=min(len(epoch_signal), 2 * srate),
-            detrend="constant",
-            return_onesided=True,
-            scaling="density",
-            average="mean",
-        )
-
-        if freqs is None:
-            freqs = freqs_epoch
-        power_list.append(power_epoch)
+    # One batched Welch per distinct epoch length (a recording has one length, plus a
+    # shorter first/last epoch when the epoch extension is clipped at the edges), instead
+    # of one Welch call per epoch.
+    power, freqs = None, None
+    for length in np.unique(lengths):
+        rows = np.flatnonzero(lengths == length)
+        epochs = signal[starts[rows, None] + np.arange(length)]
+        freqs_group, power_group = welch_of(epochs)
+        if power is None:
+            freqs = freqs_group
+            power = np.empty((ui.numepo, power_group.shape[-1]), dtype=power_group.dtype)
+        power[rows] = power_group
 
     ui.epoch_periodogram_freqs = freqs  # (n_freqs,)
-    ui.epoch_periodogram_power = np.array(power_list)  # (n_epochs, n_freqs)
+    ui.epoch_periodogram_power = power  # (n_epochs, n_freqs)
 
 
 def compute_epoch_periodogram(ui, epoch_idx):

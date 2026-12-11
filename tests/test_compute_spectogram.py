@@ -48,11 +48,12 @@ def test_vectorized_spectrogram_matches_old_loop_on_the_example_recording(loaded
     old_power, old_freqs = _old_compute_spectogram(ui.eeg_data, ui.times, srate, channel, epolen)
 
     # eeg_data is float32 here; batching changes the order of floating-point
-    # operations (still the same algorithm), so the tolerance is float32-scale
-    # rather than assert_allclose's float64-scale default.
+    # operations (still the same algorithm), so the tolerance is float32-scale rather
+    # than assert_allclose's float64-scale default. The absolute floor covers the
+    # high-frequency bins, ~14 orders below the peak, where float32 keeps no digits.
     np.testing.assert_allclose(freqs, old_freqs)
     assert power.shape == old_power.shape
-    np.testing.assert_allclose(power, old_power, rtol=1e-5)
+    np.testing.assert_allclose(power, old_power, rtol=1e-5, atol=1e-9 * old_power.max())
 
 
 def test_vectorized_spectrogram_matches_old_loop_on_a_synthetic_low_rate_signal():
@@ -65,8 +66,7 @@ def test_vectorized_spectrogram_matches_old_loop_on_a_synthetic_low_rate_signal(
     n_samples = n_epochs * epolen * srate + 2 * extend * srate
     rng = np.random.default_rng(0)
     eeg_data = rng.normal(size=(1, n_samples))
-    times_vector = np.arange(n_samples) / srate
-    times = turn_into_epochs(times_vector, epolen, srate, extend, extend)
+    times = turn_into_epochs(n_samples, epolen, srate, extend, extend)
 
     power, freqs = compute_spectogram(eeg_data, times, srate, 0, epolen)
     old_power, old_freqs = _old_compute_spectogram(eeg_data, times, srate, 0, epolen)

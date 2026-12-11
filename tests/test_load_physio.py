@@ -64,7 +64,7 @@ def test_find_sampling_rate_raises_clear_error_when_absent():
         find_sampling_rate({"Columns": ["unix_timestamp", "bvp"]})
 
 
-def test_parse_physio_file_reads_channel_names_units_and_timestamps(tmp_path):
+def test_parse_physio_file_reads_channel_names_units_and_start_time(tmp_path):
     path = _write_physio(
         tmp_path, "bvp", ["unix_timestamp", "bvp"], {"bvp": "nA"},
         "SamplingFrequency", 4, [[100.0, 1.0], [100.25, 2.0], [100.5, 3.0], [100.75, 4.0]],
@@ -73,17 +73,17 @@ def test_parse_physio_file_reads_channel_names_units_and_timestamps(tmp_path):
     assert parsed.channel_names == ["bvp"]
     assert parsed.units == ["nA"]
     assert parsed.srate == 4.0
-    np.testing.assert_allclose(parsed.timestamps, [100.0, 100.25, 100.5, 100.75])
+    assert parsed.start_time == 100.0
     np.testing.assert_allclose(parsed.data, [[1.0, 2.0, 3.0, 4.0]])
 
 
-def test_parse_physio_file_converts_microsecond_timestamps_to_seconds(tmp_path):
+def test_parse_physio_file_converts_microsecond_start_time_to_seconds(tmp_path):
     path = _write_physio(
         tmp_path, "acc", ["unix_timestamp", "x"], {"unix_timestamp": "microseconds", "x": "g"},
         "fs", 2, [[1_000_000, 0.1], [1_500_000, 0.2]],
     )
     parsed = parse_physio_file(path)
-    np.testing.assert_allclose(parsed.timestamps, [1.0, 1.5])
+    assert parsed.start_time == 1.0
 
 
 def test_parse_physio_file_missing_sidecar_raises_clear_error(tmp_path):
@@ -283,7 +283,7 @@ def test_parse_physio_file_with_explicit_rate_and_names_skips_sidecar(tmp_path):
     assert parsed.srate == 4.0
     assert parsed.channel_names == ["bvp"]
     assert parsed.units == [""]
-    np.testing.assert_allclose(parsed.timestamps, [0.0, 0.25, 0.5])
+    assert parsed.start_time == 0.0
     np.testing.assert_allclose(parsed.data, [[1.0, 2.0, 3.0]])
 
 
