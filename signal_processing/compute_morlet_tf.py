@@ -1,4 +1,5 @@
 import numpy as np
+from scipy.fft import fft, ifft
 
 
 def compute_morlet_tf(signal, srate, freqs, n_cycles=None, L2normalize=False):
@@ -31,8 +32,9 @@ def compute_morlet_tf(signal, srate, freqs, n_cycles=None, L2normalize=False):
 
     Returns
     -------
-    power : 2-D ndarray, shape (n_freqs, n_samples)
+    power : 2-D float32 ndarray, shape (n_freqs, n_samples)
         Instantaneous power (squared magnitude of the analytic signal).
+        Single precision: the result only feeds log-scaled display.
     """
     freqs = np.asarray(freqs)
 
@@ -45,16 +47,15 @@ def compute_morlet_tf(signal, srate, freqs, n_cycles=None, L2normalize=False):
 
     n_samples = len(signal)
     signal = signal - np.mean(signal)  # remove DC offset to avoid leakage into low-frequency wavelets
-    signal_fft = np.fft.fft(signal)
-    fft_freqs = np.fft.fftfreq(n_samples, d=1.0 / srate)
+    signal_fft = fft(signal).astype(np.complex64)
+    fft_freqs = np.fft.fftfreq(n_samples, d=1.0 / srate).astype(np.float32)
 
-    power = np.empty((len(freqs), n_samples), dtype=np.float64)
-    for i, freq in enumerate(freqs):
-        sigma_f = freq / n_cycles_arr[i]
-        wavelet_fft = np.exp(-0.5 * ((fft_freqs - freq) / sigma_f) ** 2)
-        if L2normalize:
-            wavelet_fft /= np.sqrt(np.sum(wavelet_fft ** 2))
-        analytic = np.fft.ifft(signal_fft * wavelet_fft)
-        power[i] = np.abs(analytic) ** 2
+    # All wavelets at once: (n_freqs, n_samples) Gaussians in the frequency domain,
+    # then a single batched inverse FFT (threaded) instead of one per frequency.
+    sigma_f = (freqs / n_cycles_arr).astype(np.float32)[:, None]
+    spectra = np.exp(-0.5 * ((fft_freqs[None, :] - freqs.astype(np.float32)[:, None]) / sigma_f) ** 2)
+    if L2normalize:
+        spectra /= np.sqrt(np.sum(spectra ** 2, axis=1, keepdims=True))
+    analytic = ifft(spectra.astype(np.complex64) * signal_fft[None, :], axis=1, workers=-1)
 
-    return power
+    return analytic.real ** 2 + analytic.imag ** 2

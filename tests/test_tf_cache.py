@@ -31,15 +31,20 @@ def test_revisiting_an_epoch_reuses_the_cached_image_without_recomputing(loaded_
     ui.this_epoch = 0
     call_tf_widget(ui)  # settle epoch 0 under boot's fresh cache before counting
 
+    def step(move):
+        """Navigate and paint now: navigation defers the TF panel to an idle timer."""
+        move(ui)
+        ui.epoch_navigator.flush()
+
     calls = _count_calls(monkeypatch)
-    next_epoch(ui)  # epoch 1: first visit, computes
+    step(next_epoch)  # epoch 1: first visit, computes
     assert len(calls) == 1
     image_epoch1 = ui.TFWidget.img.image.copy()
 
-    next_epoch(ui)  # epoch 2: first visit, computes
+    step(next_epoch)  # epoch 2: first visit, computes
     assert len(calls) == 2
 
-    prev_epoch(ui)  # back to epoch 1: cached, no recompute
+    step(prev_epoch)  # back to epoch 1: cached, no recompute
     assert len(calls) == 2
     assert np.array_equal(ui.TFWidget.img.image, image_epoch1)
 

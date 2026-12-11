@@ -57,6 +57,16 @@ class SignalWidget(QWidget):
 
         self._center_line = None
         self.event_boxes = []
+        self._pen_cache = {}
+
+    def _channel_pen(self, color_name, width):
+        """Pen per (colour, width); rebuilding one per channel per epoch is wasted work."""
+        key = (color_name, width)
+        pen = self._pen_cache.get(key)
+        if pen is None:
+            pen = pg.mkPen(color=self.channelColorPalette[color_name], width=width)
+            self._pen_cache[key] = pen
+        return pen
 
     def _refresh_channel_labels(self):
         for pill in self.written_channel_labels:
@@ -350,9 +360,9 @@ class SignalWidget(QWidget):
         has_overlay = eeg_data_overlay is not None and len(self.drawn_overlay_signals) == numchans_visible
 
         for chan_counter, visible_counter in enumerate(index_visible_chans):
-            pen = pg.mkPen(
-                color=self.channelColorPalette[config[1][visible_counter]["Channel_color"]],
-                width=config[1][visible_counter]["Line_width"],
+            pen = self._channel_pen(
+                config[1][visible_counter]["Channel_color"],
+                config[1][visible_counter]["Line_width"],
             )
 
             # Extract data (re-referencing and flip are already baked into eeg_data)
@@ -403,7 +413,11 @@ class SignalWidget(QWidget):
 
     def adjust_time_axis(self, config, times):
         time_unit = config[0]["EEG_panel_time_unit"]
-        tick_positions = np.round(np.arange(0, times[-1], config[0]["Epoch_length_s"] / 5), 1)
+        # Ticks sit on the same grid as the recording start, but only the ones inside the
+        # displayed window are built: counting from 0 made late epochs cost ever more.
+        step = config[0]["Epoch_length_s"] / 5
+        first = np.ceil(times[0] / step) * step
+        tick_positions = np.round(np.arange(first, times[-1], step), 1)
 
         if time_unit == "Clock Time":
             start_s = parse_start_time(config[0].get("Recording_start_time", "00:00"))
@@ -422,12 +436,13 @@ class SignalWidget(QWidget):
         self.axes.setXRange(times[0], times[-1], padding=0)
 
     def divide_center_line(self, borders):
-        if self._center_line is not None:
-            self.axes.removeItem(self._center_line)
         center_time = (borders[0] + borders[1]) / 2
-        self._center_line = pg.InfiniteLine(
-            pos=center_time,
-            angle=90,
-            pen=self.penCustomDash
-        )
-        self.axes.addItem(self._center_line)              
+        if self._center_line is None:
+            self._center_line = pg.InfiniteLine(
+                pos=center_time,
+                angle=90,
+                pen=self.penCustomDash
+            )
+            self.axes.addItem(self._center_line)
+        else:
+            self._center_line.setPos(center_time)

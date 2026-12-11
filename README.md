@@ -72,6 +72,8 @@ https://github.com/user-attachments/assets/069d6ed9-d5ff-43c1-8521-0c32c8efeef3
 
 `←`/`→` step epochs; jumps wrap around. The left navigation bar has one button per jump: next **unscored**, **uncertain** (confidence < 0.5), **stage transition**, **event**, **human-scored**, **disagreement** (needs comparison). Clicking the hypnogram or spectrogram jumps to that time.
 
+Holding `←`/`→` stays responsive: the signal panel follows every epoch, while the wavelet and periodogram panels are recomputed for the epoch you stop on.
+
 </details>
 
 <details>

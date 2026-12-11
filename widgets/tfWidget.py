@@ -223,7 +223,9 @@ class TFWidget(QWidget):
         # Time axis: same tick positions and labels as the main signal panel
         t_start, t_end = epoch_times[0], epoch_times[-1]
         tick_step = epoch_length / 5
-        tick_seconds = np.round(np.arange(0, t_end, tick_step), 1)
+        # Only ticks inside the window: starting the grid at 0 made late epochs cost more.
+        tick_seconds = np.round(np.arange(np.ceil(t_start / tick_step) * tick_step,
+                                          t_end, tick_step), 1)
         time_ticks = []
         if time_unit == "Clock Time":
             start_s = parse_start_time(recording_start_time)
