@@ -199,9 +199,14 @@ def test_switching_analysis_to_overlay_recomputes_all_parts_and_writes_no_cache(
     assert p.compute == PARTS and p.write == ()
 
 
+def _cached(channels, general):
+    """Cache contents of a settled state: per part, the inputs it was computed from."""
+    return {part: {inputs} for part, inputs in _settled(channels, general).parts.items()}
+
+
 def test_empty_state_with_matching_cache_builds_all_rows_and_restores_all_parts():
     channels, general = _channels(), _general()
-    cached = _settled(channels, general).parts
+    cached = _cached(channels, general)
     p = plan(EMPTY, channels, general, None, False, cached)
     assert _built(p.rows) == [0, 1, 2, 3]
     assert p.restore == ("spectrogram", "wavelet_normalisation", "epoch_periodograms")
@@ -210,7 +215,7 @@ def test_empty_state_with_matching_cache_builds_all_rows_and_restores_all_parts(
 
 def test_mismatched_cache_entry_recomputes_only_that_part():
     channels, general = _channels(), _general()
-    cached = _settled(channels, general).parts
+    cached = _cached(channels, general)
     general["Periodogram_channel"] = "EMG"
     p = plan(EMPTY, channels, general, None, False, cached)
     assert p.restore == ("spectrogram", "wavelet_normalisation")
@@ -220,7 +225,7 @@ def test_mismatched_cache_entry_recomputes_only_that_part():
 
 def test_filtering_an_unanalysed_channel_keeps_cache_valid():
     channels, general = _channels(), _general()
-    cached = _settled(channels, general).parts
+    cached = _cached(channels, general)
     channels[3]["Filter_hp_enabled"] = True
     p = plan(EMPTY, channels, general, None, False, cached)
     assert p.compute == ("wavelet_cache",)
@@ -268,12 +273,8 @@ def test_execute_reports_filtering_then_computing_spectrogram_as_it_runs(tmp_pat
     ui.eeg_data = np.random.default_rng(0).standard_normal((4, 128 * 2))
     ui.eeg_data_display = ui.eeg_data.copy()
 
-    class Store:
-        pass
-
-    store = Store()
+    store = ds._Store(ui.eeg_data, {})
     store.state = state
-    store.disk = {}
 
     reports = []
     ds._execute(ui, store, p, reports.append)

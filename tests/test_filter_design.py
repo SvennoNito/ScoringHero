@@ -87,6 +87,32 @@ def test_invalid_cutoff_leaves_signal_unchanged():
     print("[OK] invalid cutoff leaves signal unchanged")
 
 
+def test_block_parallel_result_matches_one_pass_filtering():
+    """apply_filter cuts every channel into blocks filtered in parallel; the result
+    must be the one a single sosfiltfilt over the whole channel gives, edges included."""
+    from scipy.signal import sosfiltfilt
+
+    rng = np.random.default_rng(0)
+    noise = rng.standard_normal((3, 400_000)).astype(np.float32)
+    x = (np.cumsum(noise, axis=1) / 50 + noise).astype(np.float32)  # 1/f-ish, stresses the high-pass
+    cases = [
+        dict(Filter_hp_enabled=True, Filter_hp_cutoff=0.3, Filter_hp_order=4),
+        dict(Filter_hp_enabled=True, Filter_hp_cutoff=0.5, Filter_hp_order=4,
+             Filter_lp_enabled=True, Filter_lp_cutoff=30.0, Filter_lp_order=2,
+             Filter_notch_enabled=True, Filter_notch_cutoff=50.0, Filter_notch_order=4),
+    ]
+    for kw in cases:
+        settings = _settings(**kw)
+        sos = np.vstack([design_filter(kind, float(settings[f"Filter_{kind}_cutoff"]),
+                                       int(settings[f"Filter_{kind}_order"]), FS)
+                         for kind in ("hp", "lp", "notch") if settings[f"Filter_{kind}_enabled"]])
+        expected = np.stack([sosfiltfilt(sos, row.astype(np.float64)) for row in x])
+        got = apply_filter(x, FS, [settings] * len(x))
+        error = np.abs(got - expected).max() / np.abs(expected).max()
+        assert error < 1e-6, f"{kw}: relative error {error:.2e}"
+    print("[OK] block-parallel filtering matches one-pass filtering")
+
+
 def test_design_matches_applied_response():
     """The response shown in the filter window (zero_phase_gain of design_filter) is the applied one."""
     s = _settings(Filter_lp_enabled=True, Filter_lp_cutoff=30.0, Filter_lp_order=5)
@@ -106,4 +132,5 @@ if __name__ == "__main__":
     test_higher_order_is_steeper()
     test_notch_deepest_at_notch_and_3db_at_1hz()
     test_invalid_cutoff_leaves_signal_unchanged()
+    test_block_parallel_result_matches_one_pass_filtering()
     test_design_matches_applied_response()

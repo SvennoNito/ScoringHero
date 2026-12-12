@@ -18,6 +18,7 @@ displayed row is built from the raw row at the channel's Signal_index.
 """
 
 from collections import namedtuple
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -35,12 +36,21 @@ from signal_processing.spectogram_to_ui import spectogram_to_ui
 from utilities.busy_indicator import run_busy
 from utilities.channel_index import rebuild_channel_index
 from utilities.overlay_state import get_active_analysis_data
-from utilities.redraw_gui import redraw_all, redraw_gui
+from utilities.redraw_gui import redraw_gui, redraw_parts
 
 # Analysis parts in dependency order: the wavelet normalisation reuses the spectrogram when both show the same channel
 PARTS = ("spectrogram", "wavelet_normalisation", "epoch_periodograms", "wavelet_cache")
 # Parts whose recompute is instant (clearing a cache): no busy indicator, no full redraw
 INSTANT_PARTS = ("wavelet_cache",)
+# How many results per analysis part stay in RAM: enough to flip between a couple of
+# channels or settings and get every earlier one back for free.
+_PART_CACHE_ENTRIES = 6
+# Upper bound on the cached displayed rows: two displayed signals' worth, so that
+# switching every channel's filter and switching it back is still free, but never
+# more than this on a long high-density recording.
+_ROW_CACHE_BYTES = 1 << 30
+# Analysis parts that do not depend on each other are computed at the same time.
+_POOL = ThreadPoolExecutor(max_workers=len(PARTS), thread_name_prefix="analysis")
 
 # What the displayed rows and analysis parts were last built from:
 # order: channel names in row order; rows / overlay_rows: per channel name, the
@@ -52,8 +62,8 @@ EMPTY = State((), {}, {}, None, {})
 
 # rows / overlay_rows: per channel (new row order) the stored row to keep, or None
 # to build it (overlay_rows is None without an overlay signal); stored rows not
-# listed are dropped. restore / compute: analysis parts to take from the disk
-# cache / to recompute; write: parts to write to the disk cache. state: the stored
+# listed are dropped. restore / compute: analysis parts to take from a cache (RAM
+# or disk) / to recompute; write: parts to write to the disk cache. state: the stored
 # state once the plan is carried out.
 Plan = namedtuple("Plan", "rows overlay_rows restore compute write state")
 
@@ -83,7 +93,7 @@ def plan(state, channels, general, overlay_signal, analyse_overlay, cached):
     overlay_signal: the loaded overlay raw array, None without one; told apart from
     the stored one by identity.
     analyse_overlay: the analysis parts are computed from the overlay signal.
-    cached: per analysis part, the inputs of its disk cache entry."""
+    cached: per analysis part, the inputs of every result held in its cache."""
     srate = general["Sampling_rate_hz"]
     rows = {name: (inputs, srate) for name, inputs in displayed_signal_inputs(channels).items()}
     order = tuple(c["Channel_name"] for c in channels)
@@ -97,7 +107,7 @@ def plan(state, channels, general, overlay_signal, analyse_overlay, cached):
     parts = _part_inputs(rows, general, source)
     stale = [part for part in PARTS
              if state.parts.get(part) != parts[part] or (source == "overlay" and not same_overlay)]
-    restore = tuple(part for part in stale if part in _PART_DATA and cached.get(part) == parts[part])
+    restore = tuple(part for part in stale if part in _PART_DATA and parts[part] in cached.get(part, ()))
     compute = tuple(part for part in stale if part not in restore)
     write = tuple(part for part in compute if part in _PART_DATA) if source == "original" else ()
     return Plan(
@@ -156,18 +166,46 @@ def build_rows(raw, channels, positions, srate):
     return rows
 
 
-def _assembled(displayed, keep, raw, channels, srate):
-    """Displayed rows in the new order: kept rows from displayed, the others built."""
+def _assembled(displayed, keep, raw, channels, srate, cache=None, inputs=None):
+    """Displayed rows in the new order: kept rows from displayed, rows found in
+    `cache` (per row inputs) taken from there, the rest built and cached: putting a
+    filter back the way it was is then free instead of a second filtering pass."""
     build = [i for i, old in enumerate(keep) if old is None]
     if not build and keep == list(range(len(displayed))):
         return displayed
-    result = np.empty((len(keep), raw.shape[1]), dtype=raw.dtype)
-    kept = [i for i, old in enumerate(keep) if old is not None]
-    if kept:
-        result[kept] = displayed[[keep[i] for i in kept]]
+    # Every kept row stays where it is: the rebuilt rows can be written straight into
+    # the array on screen, instead of copying the whole displayed signal into a new one.
+    in_place = (displayed is not None and displayed.shape == (len(keep), raw.shape[1])
+                and all(old is None or old == i for i, old in enumerate(keep)))
+    if in_place:
+        result = displayed
+    else:
+        result = np.empty((len(keep), raw.shape[1]), dtype=raw.dtype)
+        kept = [i for i, old in enumerate(keep) if old is not None]
+        if kept:
+            result[kept] = displayed[[keep[i] for i in kept]]
+    if cache is not None:
+        found = [i for i in build if inputs[i] in cache]
+        for i in found:
+            result[i] = cache[inputs[i]]
+        build = [i for i in build if i not in set(found)]
     if build:
         result[build] = build_rows(raw, channels, build, srate)
+        if cache is not None:
+            for i in build:
+                cache[inputs[i]] = result[i].copy()
+            _trim_cache(cache, min(2 * result.nbytes, _ROW_CACHE_BYTES))
     return result
+
+
+def _trim_cache(cache, budget):
+    """Drop the rows cached longest ago until the cache fits in `budget` bytes (dicts
+    keep insertion order, so the first key is the oldest)."""
+    total = sum(row.nbytes for row in cache.values())
+    for key in list(cache):
+        if total <= budget:
+            break
+        total -= cache.pop(key).nbytes
 
 
 def _compute_wavelet_normalisation(ui):
@@ -213,14 +251,46 @@ _PART_DATA = {
 }
 
 
+def _compute_groups(ui, compute):
+    """`compute` split into groups that must run one after the other; the parts inside
+    a group run at the same time. They write different ui attributes and spend their
+    time in FFTs, which release the GIL, so they really do overlap. The only order
+    that matters is that the wavelet normalisation reuses ui.power when its channel is
+    the spectrogram's."""
+    if not compute:
+        return ()
+    index = getattr(ui, "channel_name_to_idx", {})
+    shared = (index.get(ui.config[0].get("Wavelet_channel", ""), 0)
+              == index.get(ui.config[0].get("Channel_for_spectogram", ""), 0))
+    if shared and "spectrogram" in compute and "wavelet_normalisation" in compute:
+        return (("spectrogram",), tuple(part for part in compute if part != "spectrogram"))
+    return (tuple(compute),)
+
+
 class _Store:
     """The module's state for one opened recording (one primary raw array). disk
-    mirrors the disk cache: per part, (inputs, data)."""
+    mirrors the disk cache: per part, (inputs, data). rows / overlay_row cache
+    displayed rows by their inputs, parts caches analysis data by its inputs, so
+    that undoing a settings change (or going back to a channel looked at before)
+    costs nothing."""
 
     def __init__(self, raw, disk):
         self.raw = raw
         self.state = EMPTY
         self.disk = disk
+        self.rows = {}
+        self.overlay_rows = {}
+        self.parts = {part: dict([entry]) for part, entry in disk.items()}
+
+    def cached_keys(self):
+        """Per analysis part, the inputs its cached results were computed from."""
+        return {part: set(entries) for part, entries in self.parts.items()}
+
+    def remember(self, part, inputs, data):
+        entries = self.parts.setdefault(part, {})
+        entries[inputs] = data
+        for key in list(entries)[:-_PART_CACHE_ENTRIES]:
+            del entries[key]
 
 
 def _store(ui):
@@ -244,26 +314,37 @@ def _execute(ui, store, p, report=None):
     if None in p.rows or (p.overlay_rows is not None and None in p.overlay_rows):
         report("Filtering…")
     ui.eeg_data_display = _assembled(
-        getattr(ui, "eeg_data_display", None), p.rows, ui.eeg_data, channels, srate)
+        getattr(ui, "eeg_data_display", None), p.rows, ui.eeg_data, channels, srate,
+        store.rows, [p.state.rows[name] for name in p.state.order])
     ui.eeg_data_display_ref = None if p.overlay_rows is None else _assembled(
-        ui.eeg_data_display_ref, p.overlay_rows, ui.eeg_data_ref, channels, srate)
+        ui.eeg_data_display_ref, p.overlay_rows, ui.eeg_data_ref, channels, srate,
+        store.overlay_rows, [p.state.overlay_rows[name] for name in p.state.order])
     store.state = store.state._replace(
         order=p.state.order, rows=p.state.rows,
         overlay_rows=p.state.overlay_rows, overlay_signal=p.state.overlay_signal)
 
     for part in PARTS:
         if part in p.restore:
-            for name, value in store.disk[part][1].items():
+            for name, value in store.parts[part][p.state.parts[part]].items():
                 setattr(ui, name, value)
-        elif part in p.compute:
+    for group in _compute_groups(ui, p.compute):
+        for part in group:
             if part not in INSTANT_PARTS:
                 report(_part_label(part))
-            _COMPUTE[part](ui)
+                break
+        if len(group) == 1:
+            _COMPUTE[group[0]](ui)
+        else:
+            list(_POOL.map(lambda part: _COMPUTE[part](ui), group))
+        for part in group:
+            if part in _PART_DATA:
+                store.remember(part, p.state.parts[part],
+                               {name: getattr(ui, name) for name in _PART_DATA[part]})
     if "spectrogram" in p.restore:
         ui.freqsOI = freqs_of_interest(ui.freqs, ui.config)
 
     for part in p.write:
-        store.disk[part] = (p.state.parts[part], {name: getattr(ui, name) for name in _PART_DATA[part]})
+        store.disk[part] = (p.state.parts[part], store.parts[part][p.state.parts[part]])
     if p.write:
         write_cache(ui, store.disk)
     store.state = p.state
@@ -279,14 +360,11 @@ def settings_changed(ui, callback=None):
         store.state, ui.config[1], ui.config[0],
         getattr(ui, "eeg_data_ref", None),
         getattr(ui, "analysis_source", "original") == "overlay",
-        {part: entry[0] for part, entry in store.disk.items()},
+        store.cached_keys(),
     )
 
     def done(_=None):
-        if p.restore or any(part not in INSTANT_PARTS for part in p.compute):
-            redraw_all(ui)
-        else:
-            redraw_gui(ui)
+        redraw_parts(ui, set(p.restore) | set(p.compute))
         save_configuration(ui)
         if callback is not None:
             callback()

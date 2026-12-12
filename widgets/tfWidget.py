@@ -86,6 +86,10 @@ class TFWidget(QWidget):
         self.channel_pill.setParentItem(self.axes.getViewBox())
         self.axes.getViewBox().sigResized.connect(self.channel_pill.refresh)
 
+        # What the drawn image was last built from (see _render)
+        self._shown_key = None
+        self._shown_power = self._shown_freqs = self._shown_norm = None
+
     def set_colormap(self, name):
         """Color the image and its color bar with the colormap `name` (see style.colormaps)."""
         if name == self._colormap_name:
@@ -163,6 +167,18 @@ class TFWidget(QWidget):
                                           L2normalize=normalize)  # (n_freqs, n_ext)
             if tf_cache is not None:
                 tf_cache[this_epoch] = power_ext
+
+        # Nothing that the drawn image depends on changed: the panel is already right.
+        # Redraws triggered by unrelated settings would otherwise redo the log10,
+        # normalisation and image upload of a full epoch every time.
+        shown = (this_epoch, display_mode, freq_scale, tuple(freq_limits or ()),
+                 tuple(power_limits or ()), show_ridge, time_unit, epoch_length,
+                 channel_label, recording_start_time)
+        if (shown == self._shown_key and power_ext is self._shown_power
+                and freqs is self._shown_freqs and norm_median is self._shown_norm):
+            return
+        self._shown_key, self._shown_power = shown, power_ext
+        self._shown_freqs, self._shown_norm = freqs, norm_median
 
         # --- log10 power (always, regardless of frequency axis scale) --
         power_transformed = np.log10(np.maximum(power_ext, 1e-30))

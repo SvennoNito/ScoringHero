@@ -65,46 +65,49 @@ class HypnogramWidget(QWidget):
         self.comparison_items = []
         self.event_items = []
         self.times = np.zeros(0)
+        # Created on the first draw and refilled afterwards
+        self.stage_items = {}
+        self.epoch_indicator_line = None
+        self.swa_item = None
 
     def draw_hypnogram(self, ui):
-        self.axes.clear()
-        self.stage_items = {}
-        self.event_items = []
-        self.comparison_items = []
+        """Redraw for the current scoring and epoch grid. The stage traces, the SWA
+        trace and the epoch indicator are made once and refilled on later draws, so a
+        configuration change does not rebuild the whole panel."""
         self.times = np.arange(0, ui.numepo) * ui.config[0]["Epoch_length_s"] / 3600
         times = np.repeat(self.times, 2)
+        if not self.stage_items:
+            for stage, color in self.colors.items():
+                item = pg.PlotDataItem(pen=pg.mkPen(color=color, width=1))
+                self.axes.addItem(item)
+                self.stage_items[stage] = item
         stages = _hypnogram_digits(ui.scoring)
-        for stage, color in self.colors.items():
-            data = np.zeros(ui.numepo)
-            data[:] = np.nan
+        for stage, item in self.stage_items.items():
+            data = np.full(ui.numepo, np.nan)
             data[stages == stage] = stage
-            data = np.concatenate(np.column_stack((data, data - 1)))
-            pen = pg.mkPen(color=color, width=1)
-            item = pg.PlotDataItem(times, data, pen=pen)
-            self.axes.addItem(item)
-            self.stage_items[stage] = item
+            item.setData(times, np.concatenate(np.column_stack((data, data - 1))))
 
         # Draw events
-        self.draw_events(ui)
+        self.update_events(ui)
 
         # Axis limits
         self.axes.setXRange(times[0], times[-1], padding=0)
 
-        # Initialize epoch indicator line
-        self.epoch_indicator_line = pg.InfiniteLine(
-            pos=self.times[0], angle=90, pen=pg.mkPen(color="k", width=1.5)
-        )
-        self.axes.addItem(self.epoch_indicator_line)
+        # Epoch indicator line
+        if self.epoch_indicator_line is None:
+            self.epoch_indicator_line = pg.InfiniteLine(
+                pos=self.times[0], angle=90, pen=pg.mkPen(color="k", width=1.5)
+            )
+            self.axes.addItem(self.epoch_indicator_line)
+        else:
+            self.epoch_indicator_line.setPos(self.times[0])
 
         # X axis ticks
         self._update_time_ticks(ui)
 
         # Draw comparison overlay (disagreement epochs in deep purple) and its legend title
-        if ui.scoring_comparison is not None:
-            self._draw_comparison_overlay(ui)
-            self.axes.setTitle(COMPARISON_TITLE)
-        else:
-            self.axes.setTitle(None)
+        self._redraw_comparison_overlay(ui)
+        self.axes.setTitle(COMPARISON_TITLE if ui.scoring_comparison is not None else None)
 
         # Draw SWA
         self.draw_swa_in_time(ui.swa)
@@ -180,16 +183,15 @@ class HypnogramWidget(QWidget):
 
 
 
-    def draw_swa_in_time(self, SWA):  
-        self.swa_item = pg.PlotDataItem(
-            self.times,
-            SWA,
-            pen=pg.mkPen(color=(0, 0, 0, 100)),
-            width=2,
-            style=Qt.DotLine,
-        )
+    def draw_swa_in_time(self, SWA):
+        if self.swa_item is None:
+            self.swa_item = pg.PlotDataItem(
+                pen=pg.mkPen(color=(0, 0, 0, 100)),
+                width=2,
+                style=Qt.DotLine,
+            )
+            self.axes.addItem(self.swa_item)
         self.scale_swa(SWA, self.kernel)
-        self.axes.addItem(self.swa_item)
 
     def scale_swa(self, SWA, kernel):
         SWA = self.median_filter(SWA, kernel)

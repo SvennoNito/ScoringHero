@@ -20,6 +20,21 @@ def redraw_all(ui):
     redraw_gui(ui)
 
 
+def redraw_parts(ui, parts):
+    """Redraw after a settings change: the panels of the analysis parts in `parts`
+    (the ones that were recomputed or restored), plus the always-cheap redraw_gui.
+    Panels whose data did not change are left alone instead of being rebuilt."""
+    if "spectrogram" in parts:
+        ui.SpectogramWidget.draw_spectogram(ui.power, ui.freqs, ui.freqsOI, ui.config)
+        ui.HypnogramWidget.draw_hypnogram(ui)  # the SWA trace comes from the spectrogram
+        ui.SpectogramWidget.update_epoch_indicator(ui.this_epoch)
+        ui.HypnogramWidget.update_epoch_indicator(ui.this_epoch)
+    if "epoch_periodograms" in parts:
+        freqs, power, channel_name = compute_epoch_periodogram(ui, ui.this_epoch)
+        ui.RectanglePower.update_powerline(freqs, power, channel_name)
+    redraw_gui(ui)
+
+
 def redraw_gui(ui):
     # Redraw EEG data
     ui.SignalWidget.draw_signal(ui.config, ui.eeg_data_display, ui.times, ui.this_epoch,

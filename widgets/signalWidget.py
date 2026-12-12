@@ -59,6 +59,29 @@ class SignalWidget(QWidget):
         self.event_boxes = []
         self._pen_cache = {}
 
+        # Plot items that live as long as the widget; draw_signal only resizes these
+        # pools and refills the items (see _resize_pool).
+        self.drawn_signals = []
+        self.drawn_overlay_signals = []
+        self.drawn_zerolines = []
+        self.amplitude_lines = []
+        self.dark_area = []
+        self.grid_item = None
+        self.text_period = self._annotation_text(anchor=(0.1, 0.2))
+        self.text_amplitude_box = self._annotation_text(anchor=(0.1, 0.9))
+        self.text_amplitude_box.setRotation(270)
+        self.text_amplitude_signal = self._annotation_text(anchor=(0.1, 0.9))
+
+    def _annotation_text(self, anchor):
+        """Empty green text item for the rectangle measurements, on top of the traces."""
+        item = pg.TextItem(text="", color=(10, 100, 10), anchor=anchor)
+        font = QFont()
+        font.setPixelSize(12)
+        item.setFont(font)
+        item.setZValue(20)
+        self.axes.addItem(item)
+        return item
+
     def _channel_pen(self, color_name, width):
         """Pen per (colour, width); rebuilding one per channel per epoch is wasted work."""
         key = (color_name, width)
@@ -106,7 +129,34 @@ class SignalWidget(QWidget):
                 data = data - median_val
         return data * chan["Scaling_factor"] / 100 + chan["Vertical_shift"] - chan_y_offset
 
+    def _resize_pool(self, pool, needed, factory, **add_kwargs):
+        """Grow or shrink a list of plot items to `needed`, adding new ones to the plot
+        and taking surplus ones off it. A redraw then reuses the items already there
+        instead of destroying and rebuilding every curve, line and label, which is what
+        makes applying a configuration change feel instant."""
+        while len(pool) < needed:
+            item = factory()
+            self.axes.addItem(item, **add_kwargs)
+            pool.append(item)
+        while len(pool) > needed:
+            self.axes.removeItem(pool.pop())
+        return pool
+
+    def _new_zero_line(self):
+        line = pg.InfiniteLine(angle=0, pen=self.pen_zeroline)
+        line.setZValue(-10)
+        return line
+
+    def _new_dark_area(self):
+        area = QGraphicsRectItem()
+        area.setBrush(QBrush(QColor(0, 0, 0, 35)))
+        area.setPen(QPen(Qt.NoPen))
+        return area
+
     def draw_signal(self, config, eeg_data, times_and_indices, this_epoch, eeg_data_overlay=None):
+        """Draw the epoch with the current configuration: everything that can change
+        without changing the set of items (data, colours, positions, axis ranges) is
+        set in place; items are only created or dropped when their number changes."""
         # Indices of visible channels
         index_visible_chans = [
             counter for counter, info in enumerate(config[1]) if info["Display_on_screen"]
@@ -118,32 +168,26 @@ class SignalWidget(QWidget):
         index_times = times_and_indices[this_epoch][1]
         borders = times_and_indices[this_epoch][2]
 
-        # Initiate list
-        self.drawn_signals = []
-        self.drawn_overlay_signals = []
-        self.drawn_zerolines = []
-        self.written_channel_labels  = []
-
         stack = config[0].get("Stack_channels", False)
         z_standardize = config[0].get("Robust_z_standardize", False)
         show_zero_lines = config[0].get("Show_zero_lines", True)
         show_amplitude_lines = config[0].get("Show_amplitude_lines", True)
 
-        # Loop through channels
-        self.axes.clear()
-        self._center_line = None
-        # axes.clear() detaches every item, including event_boxes reused in place by
-        # draw_events (called after draw_signal on every redraw): re-add them so they
-        # don't silently vanish from the signal panel.
-        for box in self.event_boxes:
-            self.axes.addItem(box)
+        self._resize_pool(self.drawn_signals, numchans_visible, pg.PlotDataItem)
+        self._resize_pool(self.drawn_overlay_signals,
+                          numchans_visible if eeg_data_overlay is not None else 0, pg.PlotDataItem)
+        self._resize_pool(self.drawn_zerolines,
+                          numchans_visible if show_zero_lines else 0, self._new_zero_line)
+        self._resize_pool(self.amplitude_lines,
+                          2 * numchans_visible if show_amplitude_lines else 0,
+                          lambda: pg.InfiniteLine(angle=0, pen=self.pen_amplines))
+        self._resize_pool(self.written_channel_labels, numchans_visible,
+                          lambda: ChannelPill(self.axes), ignoreBounds=True)
         if numchans_visible == 0:
             return
         for chan_counter, visible_counter in enumerate(index_visible_chans):
-            pen = pg.mkPen(
-                color=self.channelColorPalette[config[1][visible_counter]["Channel_color"]],
-                width=config[1][visible_counter]["Line_width"],
-            )
+            chan = config[1][visible_counter]
+            pen = self._channel_pen(chan["Channel_color"], chan["Line_width"])
 
             # Extract data (re-referencing and flip are already baked into eeg_data)
             data = eeg_data[visible_counter][index_times]
@@ -157,75 +201,38 @@ class SignalWidget(QWidget):
 
             # Zero line at this channel's actual baseline (vertical shift minus its offset)
             if show_zero_lines:
-                zero_line = pg.InfiniteLine(
-                    angle=0,
-                    pos=config[1][visible_counter]["Vertical_shift"] - chan_y_offset,
-                    pen=self.pen_zeroline,
-                )
-                zero_line.setZValue(-10)
-                self.axes.addItem(zero_line)
-                self.drawn_zerolines.append(zero_line)
+                self.drawn_zerolines[chan_counter].setPos(chan["Vertical_shift"] - chan_y_offset)
 
             # Plot EEG
-            drawn_signal = self.axes.plot(
+            self.drawn_signals[chan_counter].setData(
                 times,
                 self._standardize_or_scale(data, config, visible_counter, chan_y_offset, z_standardize),
                 pen=pen,
             )
-            self.drawn_signals.append(drawn_signal)
 
             # Plot overlay comparison signal on top of the same channel, if loaded
             if eeg_data_overlay is not None:
                 overlay_data = eeg_data_overlay[visible_counter][index_times]
-                drawn_overlay = self.axes.plot(
+                self.drawn_overlay_signals[chan_counter].setData(
                     times,
                     self._standardize_or_scale(overlay_data, config, visible_counter, chan_y_offset, z_standardize),
                     pen=self._overlay_pen(config, visible_counter),
                 )
-                self.drawn_overlay_signals.append(drawn_overlay)
 
-            # Amplitude lines
+            # Amplitude lines: at z = +/-3 when standardized, else at +/- the reference amplitude
             if show_amplitude_lines:
                 if z_standardize:
-                    # Show lines at z = +3 and z = -3
-                    for z_val in [3, -3]:
-                        amplitude_line = pg.InfiniteLine(
-                            angle=0,
-                            pos=z_val * config[1][visible_counter]["Scaling_factor"] / 100
-                            + config[1][visible_counter]["Vertical_shift"]
-                            - chan_y_offset,
-                            pen=self.pen_amplines,
-                        )
-                        self.axes.addItem(amplitude_line)
+                    half = 3 * chan["Scaling_factor"] / 100
                 else:
-                    amplitude_line = pg.InfiniteLine(
-                        angle=0,
-                        pos=0
-                        - chan_y_offset
-                        + config[1][visible_counter]["Vertical_shift"]
-                        + config[0]["Reference_amplitude_line_muV"] * config[1][visible_counter]["Scaling_factor"] / 100,
-                        pen=self.pen_amplines,
-                    )
-                    self.axes.addItem(amplitude_line)
-                    amplitude_line = pg.InfiniteLine(
-                        angle=0,
-                        pos=0
-                        - chan_y_offset
-                        + config[1][visible_counter]["Vertical_shift"]
-                        - config[0]["Reference_amplitude_line_muV"] * config[1][visible_counter]["Scaling_factor"] / 100,
-                        pen=self.pen_amplines,
-                    )
-                    self.axes.addItem(amplitude_line)
+                    half = config[0]["Reference_amplitude_line_muV"] * chan["Scaling_factor"] / 100
+                baseline = chan["Vertical_shift"] - chan_y_offset
+                self.amplitude_lines[2 * chan_counter].setPos(baseline + half)
+                self.amplitude_lines[2 * chan_counter + 1].setPos(baseline - half)
 
-            # Add channel labels
-            channel_label = ChannelPill(self.axes, config[1][visible_counter]["Channel_name"])
-            channel_label.setPos(
-                times[0],
-                0 - chan_y_offset,
-            )
-            self.axes.addItem(channel_label, ignoreBounds=True)
-            self.written_channel_labels.append(channel_label)
-
+            # Channel label
+            channel_label = self.written_channel_labels[chan_counter]
+            channel_label.set_name(chan["Channel_name"])
+            channel_label.setPos(times[0], 0 - chan_y_offset)
         # µV tick labels on left axis for the first visible channel
         left_axis = self.axes.getAxis("left")
         if z_standardize:
@@ -282,8 +289,7 @@ class SignalWidget(QWidget):
         # setTickSpacing(y=[]) can't express "no y ticks": `[] or default` in its implementation falls back to the
         # default spacing, so the empty y spacing is set directly on opts instead.
         show_vertical_grid = config[0].get("Show_vertical_grid", True)
-        self.grid_item = None
-        if show_vertical_grid:
+        if show_vertical_grid and self.grid_item is None:
             grid_item = pg.GridItem()
             grid_item.opts["tickSpacing"] = ([1], [])
             grid_item.grid_depth = max(len(s) for s in grid_item.opts["tickSpacing"])
@@ -292,52 +298,23 @@ class SignalWidget(QWidget):
             grid_item.setTextPen(self.transparent_numbers)
             self.axes.addItem(grid_item)
             self.grid_item = grid_item
-
-        # Epoch border grid
-        #grid_item = pg.GridItem()
-        #grid_item.setTickSpacing(x=[borders[1] - borders[0]], y=[1])
-        #grid_item.setTextPen(self.transparent_numbers)
-        #grid_item.setPen(self.pen_border)
-        #self.axes.addItem(grid_item)
-        self.axes.showGrid(x=show_vertical_grid, y=False)     
+        elif not show_vertical_grid and self.grid_item is not None:
+            self.axes.removeItem(self.grid_item)
+            self.grid_item = None
+        self.axes.showGrid(x=show_vertical_grid, y=False)
 
         # Darker areas on both sides
-        bottom, top     = self.axes.viewRange()[1]
-        color           = QColor(0, 0, 0, 35)
-        brush           = QBrush(color)    
-        no_pen          = QPen(Qt.NoPen)    
-        self.dark_area  = [ QGraphicsRectItem(times[0], top, config[0]["Extension_epoch_s"][0] if this_epoch > 0 else 0, bottom-top),
-                            QGraphicsRectItem(borders[1], top, config[0]["Extension_epoch_s"][1] if this_epoch < len(times_and_indices)-1 else 0, bottom-top) ]
-        for iarea in range(len(self.dark_area)):
-            self.dark_area[iarea].setBrush(brush)
-            self.dark_area[iarea].setPen(no_pen)
-            self.axes.addItem(self.dark_area[iarea])
-
-        # Show artefacts
-        # self.changesMade.emit()
-
-        # Rectangle shape text
-        self.text_period = pg.TextItem(text="", color=(10, 100, 10), anchor=(0.1, 0.2))
-        font = QFont()
-        font.setPixelSize(12)
-        self.text_period.setFont(font)
-        self.axes.addItem(self.text_period)
-
-        self.text_amplitude_box = pg.TextItem(text="", color=(10, 100, 10), anchor=(0.1, 0.9))
-        font = QFont()
-        font.setPixelSize(12)
-        self.text_amplitude_box.setFont(font)
-        self.text_amplitude_box.setRotation(270)        
-        self.axes.addItem(self.text_amplitude_box)
-
-        self.text_amplitude_signal = pg.TextItem(text="", color=(10, 100, 10), anchor=(0.1, 0.9))
-        font = QFont()
-        font.setPixelSize(12)
-        self.text_amplitude_signal.setFont(font)
-        self.axes.addItem(self.text_amplitude_signal)    
+        self._resize_pool(self.dark_area, 2, self._new_dark_area)
+        bottom, top = self.axes.viewRange()[1]
+        self.dark_area[0].setRect(
+            times[0], top, config[0]["Extension_epoch_s"][0] if this_epoch > 0 else 0, bottom - top)
+        self.dark_area[1].setRect(
+            borders[1], top,
+            config[0]["Extension_epoch_s"][1] if this_epoch < len(times_and_indices) - 1 else 0,
+            bottom - top)
 
         # Thicker vertical line in the middle
-        self.divide_center_line(borders)               
+        self.divide_center_line(borders)
 
     def update_signal(self, config, eeg_data, times_and_indices, this_epoch, eeg_data_overlay=None):
         # Indices of visible channels

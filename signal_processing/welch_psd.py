@@ -31,21 +31,23 @@ def welch_psd(data, fs, nperseg, noverlap=None):
     dtype = np.float32 if data.dtype == np.float32 else np.float64
     window = np.hanning(nperseg + 1)[:-1].astype(dtype)  # periodic Hann, as scipy uses
 
-    rows = int(np.prod(data.shape[:-1])) if data.ndim > 1 else 1
-    flat = data.reshape(rows, n)
+    work = data.reshape(1, n) if data.ndim == 1 else data
     n_segments = (n - nperseg) // step + 1
     n_freqs = nperseg // 2 + 1
-    out = np.empty((rows, n_freqs), dtype=dtype)
+    out = np.empty((*work.shape[:-1], n_freqs), dtype=dtype)
     scale = dtype(1.0 / (fs * (window.astype(np.float64) ** 2).sum()))
     two_sided = slice(1, None if nperseg % 2 else -1)
 
-    # Work in row blocks of ~64 MB: the windowed segments and their spectrum are far
-    # larger than the signal itself, and a block that stays in cache runs faster than
-    # one pass over an array the size of the whole recording.
-    block = max(1, int(64e6) // max(1, n_segments * nperseg * np.dtype(dtype).itemsize))
-    for first in range(0, rows, block):
-        chunk = flat[first:first + block]
-        segments = np.lib.stride_tricks.sliding_window_view(chunk, nperseg, axis=-1)[:, ::step, :]
+    # Work in blocks of ~64 MB along the first axis: the windowed segments and their
+    # spectrum are far larger than the signal itself, and a block that stays in cache
+    # runs faster than one pass over an array the size of the whole recording. The
+    # input keeps its shape, so a strided view of the signal (as the spectrogram hands
+    # in) is copied once, here, instead of being flattened into a full-size array first.
+    per_row = int(np.prod(work.shape[1:-1])) * n_segments * nperseg * np.dtype(dtype).itemsize
+    block = max(1, int(64e6) // max(1, per_row))
+    for first in range(0, work.shape[0], block):
+        chunk = work[first:first + block]
+        segments = np.lib.stride_tricks.sliding_window_view(chunk, nperseg, axis=-1)[..., ::step, :]
         segments = segments.astype(dtype, copy=True)
         segments -= segments.mean(axis=-1, keepdims=True)  # detrend="constant"
         segments *= window
@@ -57,5 +59,4 @@ def welch_psd(data, fs, nperseg, noverlap=None):
         out[first:first + block] = power.mean(axis=-2)
     out *= scale
 
-    shape = data.shape[:-1] if data.ndim > 1 else ()
-    return rfftfreq(nperseg, 1 / fs), out.reshape(*shape, n_freqs)
+    return rfftfreq(nperseg, 1 / fs), out.reshape(*data.shape[:-1], n_freqs)

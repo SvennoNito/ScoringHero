@@ -3,6 +3,7 @@ import numpy as np
 from .trim_power import trim_power
 from .min_max_scale import min_max_scale
 from .welch_psd import welch_psd
+from .epoch_blocks import epoch_blocks
 from utilities.overlay_state import get_active_analysis_data
 
 
@@ -35,7 +36,7 @@ def precompute_all_epoch_periodograms(ui):
     power, freqs = None, None
     for length in np.unique(lengths):
         rows = np.flatnonzero(lengths == length)
-        epochs = signal[starts[rows, None] + np.arange(length)]
+        epochs = epoch_blocks(signal, starts[rows], 1, length, length)[:, 0]
         freqs_group, power_group = welch_of(epochs)
         if power is None:
             freqs = freqs_group
