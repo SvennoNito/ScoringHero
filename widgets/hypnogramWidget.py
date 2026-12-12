@@ -40,8 +40,9 @@ def _hypnogram_digits(scoring):
 
 
 def _scaled_into_stage_range(values):
-    """[min max] scaling of a background curve into the hypnogram's stage range
-    (N4 at the bottom, Wake at the top). A flat curve ends up at the bottom."""
+    """[min max] scaling of a background curve into the hypnogram's stage range: the
+    lowest value sits at the bottom of the stage axis, the highest at Wake. A flat curve
+    ends up at the bottom."""
     low, high = np.nanmin(values), np.nanmax(values)
     span = high - low
     return 5 * (values - low) / span - 4 if span > 0 else np.full_like(values, -4.0)

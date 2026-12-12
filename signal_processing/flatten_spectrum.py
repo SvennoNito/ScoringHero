@@ -2,7 +2,8 @@
 
 Vendored unchanged from https://github.com/SteffenGais/FLAT (MIT License, Copyright (c)
 Tobias C. Haase and Steffen Gais); ScoringHero uses its 2-24 Hz baseline slope as the
-aperiodic slope shown behind the hypnogram.
+aperiodic slope shown behind the hypnogram. Paths the docstrings below mention
+(docs/method.md) are in the FLAT repository, not in this one.
 """
 
 import numpy as np

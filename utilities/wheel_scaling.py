@@ -1,8 +1,9 @@
-"""Mouse wheel over the signal panel: zoom every channel's amplitude in or out.
+"""Mouse wheel over the signal panel: raise or lower the scaling factor of every
+channel at once (see GLOSSARY: Scaling factor).
 
-The wheel scales the per-channel `Scaling_factor` of the configuration, so the zoom is
-the same setting the configuration window shows. The repaint is immediate; writing the
-configuration file is delayed until the wheel stands still.
+It changes the same per-channel `Scaling_factor` the configuration window shows. The
+repaint is immediate; writing the configuration file is delayed until the wheel stands
+still.
 """
 
 from PySide6.QtCore import QEvent, QObject, QTimer
@@ -16,7 +17,7 @@ MAX_FACTOR = 100000
 SAVE_DELAY_MS = 600
 
 
-class WheelZoom(QObject):
+class WheelScaling(QObject):
     """Event filter on the panel that lies over the signal plot (the drawing overlay),
     which is the widget the wheel events reach."""
 
@@ -35,10 +36,10 @@ class WheelZoom(QObject):
         notches = event.angleDelta().y() / 120
         if not notches:
             return False
-        self._zoom(STEP ** notches)
+        self._scale(STEP ** notches)
         return True
 
-    def _zoom(self, factor):
+    def _scale(self, factor):
         for channel in self._ui.config[1]:
             scaled = channel["Scaling_factor"] * factor
             channel["Scaling_factor"] = round(min(max(scaled, MIN_FACTOR), MAX_FACTOR), 2)
@@ -46,7 +47,7 @@ class WheelZoom(QObject):
         self._save.start()
 
 
-def install_wheel_zoom(ui):
-    """Let the wheel zoom the signal panel; the filter lives as long as the panel."""
-    ui.wheel_zoom = WheelZoom(ui)
-    ui.PaintEventWidget.installEventFilter(ui.wheel_zoom)
+def install_wheel_scaling(ui):
+    """Let the wheel scale the signal panel; the filter lives as long as the panel."""
+    ui.wheel_scaling = WheelScaling(ui)
+    ui.PaintEventWidget.installEventFilter(ui.wheel_scaling)

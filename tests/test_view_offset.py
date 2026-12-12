@@ -79,3 +79,14 @@ def test_window_without_offset_is_the_epoch_window(ui):
     plain = ui.times[5]
     shifted = epoch_window(ui.times, 5, 0.0)
     assert np.array_equal(plain[1], shifted[1]) and plain[2] == shifted[2]
+
+
+def test_window_keeps_its_width_at_the_recording_end(ui):
+    """Scrolling past the last sample stops; the panel must not shrink."""
+    width = len(ui.times[ui.numepo - 1][1])
+    ui.this_epoch = ui.numepo - 1
+    view_offset.set_offset(ui, 30)
+    assert len(view_offset.view_window(ui)[1]) == width
+    ui.this_epoch, ui.view_offset_s = 0, 0.0
+    view_offset.set_offset(ui, -30)
+    assert len(view_offset.view_window(ui)[1]) == len(ui.times[0][1])

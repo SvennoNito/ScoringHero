@@ -55,7 +55,7 @@ def _reset_for_new_recording(ui):
     ui.this_epoch = 0
     ui.slope = None  # belongs to the previous recording until the spectrogram is there
     reset_view_offset(ui)
-    ui.SessionClock.restart()  # the stopwatch counts the time spent on this recording
+    ui.SessionClock.restart()  # the session clock counts the time spent on this recording
     clear_comparison(ui)  # a comparison scoring belongs to the previous recording
 
     # A newly loaded primary recording invalidates any loaded overlay signal

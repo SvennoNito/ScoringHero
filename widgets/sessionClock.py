@@ -1,5 +1,5 @@
-"""Stopwatch in the right corner of the menu bar: how long the open recording has
-been on screen. Importing a recording restarts it."""
+"""Session clock in the right corner of the menu bar: how long the open recording has
+been on screen (see GLOSSARY: Session clock). Importing a recording restarts it."""
 
 from PySide6.QtCore import QElapsedTimer, Qt, QTimer
 from PySide6.QtWidgets import QLabel

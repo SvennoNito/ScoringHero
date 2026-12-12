@@ -206,7 +206,7 @@ Predictions are imported as a scoring you can review, correct and export.
 | `Backspace` | Erase events in drawn selection |
 | `←` `→` | Previous / next epoch (first press snaps a scrolled view back onto the epoch grid) |
 | `Shift`+`←` `→` | Scroll the signal panel by one second (same as the slider under the panel) |
-| Mouse wheel over the signal panel | Zoom the amplitude of all channels |
+| Mouse wheel over the signal panel | Raise / lower the scaling factor of all channels |
 | `Z` | Zoom on selection |
 | `Ctrl+S` / `Ctrl+C` / `Ctrl+F` | Save / configuration / filter |
 | `Ctrl+G` / `Ctrl+N` / `Ctrl+K` | GSSC / NIDRA / MT-KCD |

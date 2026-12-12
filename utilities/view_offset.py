@@ -58,14 +58,17 @@ def nudge(ui, seconds):
 
 
 def rebase(ui):
-    """Fold whole epochs of the offset into `ui.this_epoch`. The view does not move, so
-    no redraw is needed; only the slider handle comes back towards its middle."""
+    """Fold whole epochs of the offset into `ui.this_epoch`. The signal keeps its
+    position, but the epoch the panel belongs to changes: its centre line, its shaded
+    extension and the epoch labels are repainted, and the slider handle comes back
+    towards its middle."""
     epolen = ui.config[0]["Epoch_length_s"]
     steps = int(round(offset(ui) / epolen))
     steps = max(-ui.this_epoch, min(steps, ui.numepo - 1 - ui.this_epoch))
     if steps:
         ui.this_epoch += steps
         ui.view_offset_s = offset(ui) - steps * epolen
+        _redraw(ui)
 
 
 def snap(ui):

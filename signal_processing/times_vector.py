@@ -46,14 +46,15 @@ class EpochTimes:
         return (self[i] for i in range(len(self)))
 
     def shifted(self, epoch, offset_s):
-        """The epoch's window moved by `offset_s` seconds (continuous scrolling), clipped
-        to the recording. The border stays where the epoch is, so the epoch borders move
+        """The epoch's window moved by `offset_s` seconds (continuous scrolling). The
+        shift itself stops at the recording's ends, so the window keeps its width instead
+        of shrinking. The border stays where the epoch is, so the epoch borders move
         through the panel while scrolling."""
-        shift = int(round(offset_s * self.srate))
+        start, end = int(self.starts[epoch]), int(self.ends[epoch])
         limit = int(self.ends[-1])
-        start = min(max(int(self.starts[epoch]) + shift, 0), limit - 1)
-        end = min(max(int(self.ends[epoch]) + shift, start + 1), limit)
-        indices = np.arange(start, end)
+        shift = int(round(offset_s * self.srate))
+        shift = min(max(shift, -start), limit - end)
+        indices = np.arange(start + shift, end + shift)
         return indices / self.srate, indices, self.borders[epoch]
 
 

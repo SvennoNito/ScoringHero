@@ -82,7 +82,7 @@ An image (PNG, JPEG, TIFF, BMP, WEBP) or vector file (SVG, PDF) of the whole mai
 _Avoid_: snapshot, figure export
 
 **Navigation slider**:
-The horizontal slider under the signal panel; drags the displayed window continuously through the recording (up to one epoch length per drag; [Shift] + arrow key does the same in one-second steps). Released, it returns to its middle without moving the view.
+The horizontal slider under the signal panel; drags the displayed window continuously through the recording (up to one epoch length per drag; [Shift] + arrow key does the same in one-second steps). Released, it folds whole epochs into the displayed epoch and the handle returns towards its middle, without moving the signal.
 _Avoid_: scroll bar, time slider
 
 **View offset**:
@@ -90,8 +90,8 @@ How far the signal panel is scrolled away from the epoch-aligned window, in seco
 _Avoid_: scroll position, pan
 
 **Session clock**:
-The stopwatch in the right corner of the menu bar counting how long the open recording has been on screen (hh:mm:ss). Restarts with every imported recording.
-_Avoid_: timer, stopwatch (alone)
+The clock in the right corner of the menu bar counting how long the open recording has been on screen (hh:mm:ss). Restarts with every imported recording.
+_Avoid_: timer, stopwatch
 
 **Aperiodic slope**:
 The slope of the aperiodic (1/f) background of an epoch's power spectrum, computed with FLAT (the 2–24 Hz baseline slope). Shown [min max] scaled as the blue background curve of the hypnogram, next to the grey SWA curve.

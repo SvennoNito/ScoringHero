@@ -47,7 +47,7 @@ from scoring_model.events import N_SLOTS
 from export.export_sleep_report import export_sleep_report
 from eeg.import_brainvision_markers import import_brainvision_markers
 from utilities.view_offset import rebase, set_offset, offset
-from utilities.wheel_zoom import install_wheel_zoom
+from utilities.wheel_scaling import install_wheel_scaling
 from functools import partial
 
 def setup_ui(ui, MainWindow):
@@ -87,7 +87,7 @@ def setup_ui(ui, MainWindow):
     ui.NavigationSlider.offsetChanged.connect(lambda seconds, ui=ui: set_offset(ui, seconds))
     ui.NavigationSlider.released.connect(lambda ui=ui: _recentre_navigation_slider(ui))
     ui.PaintEventWidget.changesMade.connect(lambda ui=ui: paint_event_handler(ui))
-    install_wheel_zoom(ui)
+    install_wheel_scaling(ui)
 
     # Layout
     # Rows 10-76  (67 rows): main EEG signal panel
@@ -126,7 +126,7 @@ def setup_ui(ui, MainWindow):
     ui.menu.setGeometry(QRect(0, 0, 800, 22))
     ui.menu.setObjectName("menu")
 
-    # Stopwatch in the right corner: how long the open recording has been on screen
+    # Session clock in the right corner: how long the open recording has been on screen
     ui.SessionClock = SessionClock(ui.menu)
     ui.menu.setCornerWidget(ui.SessionClock)
 
@@ -199,6 +199,7 @@ def setup_ui(ui, MainWindow):
     ui.action_import_vmrk.setObjectName("action_import_vmrk")
     ui.action_import_vmrk.triggered.connect(lambda: import_brainvision_markers(ui))
     ui.submenu_import_events.addAction(ui.action_import_vmrk)
+    ui.action_import_vmrk.setEnabled(False)  # needs the recording's sampling rate
 
 
     ui.action_save_scoring = QAction(icon("save"), "Save to", MainWindow)
