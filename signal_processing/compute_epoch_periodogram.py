@@ -27,8 +27,9 @@ def precompute_all_epoch_periodograms(ui):
     starts = np.asarray(ui.times.starts[:ui.numepo])
     lengths = np.asarray(ui.times.ends[:ui.numepo]) - starts
 
-    def welch_of(data):
-        return welch_psd(data, srate, min(data.shape[-1], 2 * srate))
+    # One nperseg for every epoch, so all epochs share one frequency axis (and one
+    # output array) even when the first/last epoch is shorter than the rest.
+    nperseg = min(int(lengths.min()), 2 * srate)
 
     # One batched Welch per distinct epoch length (a recording has one length, plus a
     # shorter first/last epoch when the epoch extension is clipped at the edges), instead
@@ -37,9 +38,8 @@ def precompute_all_epoch_periodograms(ui):
     for length in np.unique(lengths):
         rows = np.flatnonzero(lengths == length)
         epochs = epoch_blocks(signal, starts[rows], 1, length, length)[:, 0]
-        freqs_group, power_group = welch_of(epochs)
+        freqs, power_group = welch_psd(epochs, srate, nperseg)
         if power is None:
-            freqs = freqs_group
             power = np.empty((ui.numepo, power_group.shape[-1]), dtype=power_group.dtype)
         power[rows] = power_group
 

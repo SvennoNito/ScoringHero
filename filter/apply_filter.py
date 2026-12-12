@@ -13,7 +13,8 @@ NOTCH_HALF_WIDTH_HZ = 1.0  # notch filter is 3 dB down at notch frequency ± thi
 
 # Threads live as long as the process: building and joining a pool costs about as
 # much as filtering one channel, and filtering runs on every settings change.
-_POOL = ThreadPoolExecutor(max_workers=os.cpu_count() or 4, thread_name_prefix="filter")
+_MAX_WORKERS = os.cpu_count() or 4
+_POOL = ThreadPoolExecutor(max_workers=_MAX_WORKERS, thread_name_prefix="filter")
 # A block must be long enough that its warm-up margins stay a small overhead.
 _MIN_BLOCK = 250_000
 # How many blocks are filtered at once. Filtering is memory-bound, not compute-bound:
@@ -156,7 +157,7 @@ def _blocks(n_samples, warm, n_channels):
     so short that the warm-up margins (two per block) cost more than they save."""
     fits = n_samples // max(_MIN_BLOCK, 4 * warm)
     wanted = round(_TARGET_JOBS / max(1, n_channels))
-    count = max(1, min(fits, wanted, _POOL._max_workers))
+    count = max(1, min(fits, wanted, _MAX_WORKERS))
     return np.linspace(0, n_samples, count + 1).astype(int)
 
 

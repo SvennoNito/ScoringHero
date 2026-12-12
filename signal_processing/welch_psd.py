@@ -38,25 +38,34 @@ def welch_psd(data, fs, nperseg, noverlap=None):
     scale = dtype(1.0 / (fs * (window.astype(np.float64) ** 2).sum()))
     two_sided = slice(1, None if nperseg % 2 else -1)
 
-    # Work in blocks of ~64 MB along the first axis: the windowed segments and their
-    # spectrum are far larger than the signal itself, and a block that stays in cache
-    # runs faster than one pass over an array the size of the whole recording. The
-    # input keeps its shape, so a strided view of the signal (as the spectrogram hands
-    # in) is copied once, here, instead of being flattened into a full-size array first.
-    per_row = int(np.prod(work.shape[1:-1])) * n_segments * nperseg * np.dtype(dtype).itemsize
-    block = max(1, int(64e6) // max(1, per_row))
+    # Work in blocks of ~64 MB: the windowed segments and their spectrum are far larger
+    # than the signal itself, and a block that stays in cache runs faster than one pass
+    # over an array the size of the whole recording. The input keeps its shape, so a
+    # strided view of the signal (as the spectrogram hands in) is copied once, here,
+    # instead of being flattened into a full-size array first. Blocking goes over the
+    # first axis, and over the segments as well when a single row is already too big
+    # (one long channel, as the epoch periodograms hand in).
+    itemsize = np.dtype(dtype).itemsize
+    budget = int(64e6)
+    per_row = int(np.prod(work.shape[1:-1])) * n_segments * nperseg * itemsize
+    block = max(1, budget // max(1, per_row))
+    per_segment = max(1, int(np.prod(work.shape[1:-1]))) * block * nperseg * itemsize
+    seg_block = max(1, budget // max(1, per_segment))
     for first in range(0, work.shape[0], block):
         chunk = work[first:first + block]
-        segments = np.lib.stride_tricks.sliding_window_view(chunk, nperseg, axis=-1)[..., ::step, :]
-        segments = segments.astype(dtype, copy=True)
-        segments -= segments.mean(axis=-1, keepdims=True)  # detrend="constant"
-        segments *= window
+        windows = np.lib.stride_tricks.sliding_window_view(chunk, nperseg, axis=-1)[..., ::step, :]
+        total = np.zeros((*chunk.shape[:-1], n_freqs), dtype=dtype)
+        for seg_first in range(0, n_segments, seg_block):
+            segments = windows[..., seg_first:seg_first + seg_block, :].astype(dtype, copy=True)
+            segments -= segments.mean(axis=-1, keepdims=True)  # detrend="constant"
+            segments *= window
 
-        spectrum = rfft(segments, axis=-1, workers=-1)
-        power = spectrum.real ** 2  # cheaper than abs()**2: no square root per bin
-        power += spectrum.imag ** 2
-        power[..., two_sided] *= 2
-        out[first:first + block] = power.mean(axis=-2)
+            spectrum = rfft(segments, axis=-1, workers=-1)
+            power = spectrum.real ** 2  # cheaper than abs()**2: no square root per bin
+            power += spectrum.imag ** 2
+            power[..., two_sided] *= 2
+            total += power.sum(axis=-2)
+        out[first:first + block] = total / n_segments
     out *= scale
 
     return rfftfreq(nperseg, 1 / fs), out.reshape(*data.shape[:-1], n_freqs)

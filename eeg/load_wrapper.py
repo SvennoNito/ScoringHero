@@ -335,6 +335,6 @@ def _show_added(ui, result):
     # settings_changed's redraw is lean (redraw_gui, no hypnogram) when the batch
     # touched no channels (an Event-only Add): redraw the hypnogram's events
     # unconditionally so newly added events show up without requiring a channel
-    # change to force the full redraw_all path.
+    # change to force the spectrogram/hypnogram redraw.
     ui.HypnogramWidget.update_events(ui)
     settings_changed(ui, lambda: apply_tf_visibility(ui))
