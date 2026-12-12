@@ -1,5 +1,5 @@
-def sample_from_selection(times, this_epoch, converted_corner):
-    time_index = (converted_corner[0].x() <= times[this_epoch][0]) & (
-        times[this_epoch][0] <= converted_corner[1].x()
-    )
-    return times[this_epoch][1][time_index], times[this_epoch][0][time_index]
+def sample_from_selection(window, converted_corner):
+    """Sample indices and times of the displayed window inside the drawn rectangle."""
+    times, indices, _ = window
+    time_index = (converted_corner[0].x() <= times) & (times <= converted_corner[1].x())
+    return indices[time_index], times[time_index]

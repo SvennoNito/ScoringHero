@@ -1,6 +1,7 @@
 from style.plot_style import soften_axes
-from PySide6.QtWidgets import QWidget
-from PySide6.QtCore import Signal, Qt
+from style.roles import set_role
+from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtCore import QEvent, Signal, Qt
 from scipy.signal import medfilt
 import pyqtgraph as pg
 import numpy as np
@@ -8,6 +9,23 @@ from utilities.clock_time_format import parse_start_time, format_clock_time
 from signal_processing import *
 from scoring_model.scoring import disagreements
 from scoring_model.events import N_SLOTS
+
+SWA_COLOR = (0, 0, 0, 100)
+SLOPE_COLOR = (0, 90, 170, 90)
+
+INFO_TEXT = (
+    "<b>Hypnogram</b><br>"
+    "<i>The scored night and two background curves</i><br>"
+    "Stage steps: Wake, REM, N1\u2013N3 per epoch; coloured bars at the top mark events, "
+    "the vertical line the displayed epoch. A deep purple overlay shows epochs where an "
+    "imported comparison scoring disagrees.<br>"
+    "<span style='color:rgb(90,90,90);'>Grey curve</span>: slow-wave activity "
+    "(0.5\u20134 Hz power per epoch), smoothed by the SWA slider, scaled [min max].<br>"
+    "<span style='color:rgb(0,90,170);'>Blue curve</span>: aperiodic slope (FLAT, "
+    "2\u201324 Hz) per epoch, scaled [min max]: lower (further down) means a steeper "
+    "background, as in deep sleep.<br>"
+    "Both curves use the spectrogram channel; click anywhere to jump to that epoch."
+)
 
 COMPARISON_COLOR = (75, 0, 130)  # deep purple (indigo), dark enough to read on white
 COMPARISON_TITLE = (
@@ -19,6 +37,14 @@ COMPARISON_TITLE = (
 
 def _hypnogram_digits(scoring):
     return np.array([scoring.hypnogram_digit(e) for e in range(len(scoring))])
+
+
+def _scaled_into_stage_range(values):
+    """[min max] scaling of a background curve into the hypnogram's stage range
+    (N4 at the bottom, Wake at the top). A flat curve ends up at the bottom."""
+    low, high = np.nanmin(values), np.nanmax(values)
+    span = high - low
+    return 5 * (values - low) / span - 4 if span > 0 else np.full_like(values, -4.0)
 
 
 class HypnogramWidget(QWidget):
@@ -69,6 +95,27 @@ class HypnogramWidget(QWidget):
         self.stage_items = {}
         self.epoch_indicator_line = None
         self.swa_item = None
+        self.slope_item = None
+
+        # Info icon in the top-right corner (same control as the periodogram's)
+        self.info = QLabel("\u24d8", self.axes)
+        set_role(self.info, "info")
+        self.info.setToolTip(INFO_TEXT)
+        self.info.setToolTipDuration(0)
+        self.info.setCursor(Qt.WhatsThisCursor)
+        self.info.setStyleSheet("background: transparent;")
+        self.info.adjustSize()
+        self.axes.installEventFilter(self)
+        self._place_info()
+
+    def _place_info(self):
+        self.info.move(self.axes.width() - self.info.width() - 6, 4)
+        self.info.raise_()
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Resize:
+            self._place_info()
+        return False
 
     def draw_hypnogram(self, ui):
         """Redraw for the current scoring and epoch grid. The stage traces, the SWA
@@ -111,6 +158,9 @@ class HypnogramWidget(QWidget):
 
         # Draw SWA
         self.draw_swa_in_time(ui.swa)
+
+        # Draw the aperiodic slope behind the stages
+        self.draw_slope_in_time(getattr(ui, "slope", None))
 
     def draw_events(self, ui):
         times = np.repeat(self.times, 2)
@@ -186,20 +236,28 @@ class HypnogramWidget(QWidget):
     def draw_swa_in_time(self, SWA):
         if self.swa_item is None:
             self.swa_item = pg.PlotDataItem(
-                pen=pg.mkPen(color=(0, 0, 0, 100)),
+                pen=pg.mkPen(color=SWA_COLOR),
                 width=2,
                 style=Qt.DotLine,
             )
             self.axes.addItem(self.swa_item)
         self.scale_swa(SWA, self.kernel)
 
+    def draw_slope_in_time(self, slope):
+        """Aperiodic slope per epoch, [min max] scaled into the stage range. It needs no
+        slider: the slope has no extreme values that would flatten the curve."""
+        if self.slope_item is None:
+            self.slope_item = pg.PlotDataItem(pen=pg.mkPen(color=SLOPE_COLOR, width=1))
+            self.axes.addItem(self.slope_item)
+        if slope is None or len(slope) != len(self.times) or np.all(np.isnan(slope)):
+            self.slope_item.setData([], [])
+            return
+        self.slope_item.setData(self.times, _scaled_into_stage_range(np.asarray(slope, dtype=float)))
+
     def scale_swa(self, SWA, kernel):
         SWA = self.median_filter(SWA, kernel)
-        # SWA = self.above_thresh_to_nan(SWA, kernel)
         self.kernel = kernel
-        SWA = (SWA - np.nanmin(SWA)) / (np.nanmax(SWA) - np.nanmin(SWA))
-        SWA = 5 * SWA - 4         
-        self.swa_item.setData(self.times, SWA)
+        self.swa_item.setData(self.times, _scaled_into_stage_range(SWA))
 
     def above_thresh_to_nan(self, SWA, kernel):
         threshold = np.nanpercentile(SWA, kernel)

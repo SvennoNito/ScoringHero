@@ -1,6 +1,7 @@
 from signal_processing.compute_epoch_periodogram import compute_epoch_periodogram
 from utilities.tf_config_helper import call_tf_widget
 from utilities.overlay_state import get_overlay_signal_for_display
+from utilities.view_offset import offset, visible_span
 
 
 def redraw_parts(ui, parts):
@@ -21,7 +22,7 @@ def redraw_parts(ui, parts):
 def redraw_gui(ui):
     # Redraw EEG data
     ui.SignalWidget.draw_signal(ui.config, ui.eeg_data_display, ui.times, ui.this_epoch,
-                                 get_overlay_signal_for_display(ui))
+                                 get_overlay_signal_for_display(ui), offset(ui))
 
     # Update display text
     ui.StatusReadout.update(ui)
@@ -30,4 +31,4 @@ def redraw_gui(ui):
     call_tf_widget(ui)
 
     # Draw annotations
-    ui.SignalWidget.draw_events(ui.events, ui.this_epoch)
+    ui.SignalWidget.draw_events(ui.events, visible_span(ui))

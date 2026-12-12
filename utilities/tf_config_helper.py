@@ -1,5 +1,6 @@
 from style.colormaps import WAVELET_COLORMAPS
 from utilities.overlay_state import get_active_analysis_data
+from utilities.view_offset import offset
 
 
 def call_tf_widget(ui):
@@ -21,4 +22,5 @@ def call_tf_widget(ui):
                           ui.tf_norm_median, ui.tf_norm_iqr, ui.tf_norm_rms, ui.tf_norm_median_linear,
                           display_mode, freq_scale, freq_limits,
                           time_unit, epoch_length, tf_channel_idx, tf_channel_label,
-                          power_limits, show_ridge, recording_start_time, ui.tf_cache)
+                          power_limits, show_ridge, recording_start_time, ui.tf_cache,
+                          offset(ui))

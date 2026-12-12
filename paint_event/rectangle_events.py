@@ -3,6 +3,7 @@ here; Events and the main window's GUI step (`edit_events`) only see plain secon
 
 from .convert_to_seconds import convert_to_seconds
 from .order_by_time import order_by_time
+from utilities.view_offset import view_epoch, visible_span
 
 
 def event_hotkey(slot, ui):
@@ -10,10 +11,10 @@ def event_hotkey(slot, ui):
     slot, or toggle the whole current epoch if none is drawn."""
     corners, _ = convert_to_seconds(ui, ui.PaintEventWidget.stored_corners)
     if not corners:
-        ui.edit_events(lambda events: events.toggle_epoch(slot, int(ui.this_epoch)))
+        ui.edit_events(lambda events: events.toggle_epoch(slot, int(view_epoch(ui))))
     else:
-        times = ui.times[int(ui.this_epoch)][0]
-        spans = [(max(c[0].x(), times[0]), min(c[1].x(), times[-1])) for c in corners]
+        first, last = visible_span(ui)
+        spans = [(max(c[0].x(), first), min(c[1].x(), last)) for c in corners]
         ui.edit_events(lambda events: events.add(slot, spans))
     _reset_rectangles(ui)
 

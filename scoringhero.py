@@ -29,6 +29,9 @@ from style.appstyler import appstyler
 from style.apply_app_theme import apply_app_theme
 from style.theme import app_icon_path
 from PySide6.QtGui import QIcon
+from utilities.view_offset import nudge, snap, visible_span
+
+SCROLL_STEP_S = 1.0  # [Shift] + arrow key scrolls the signal panel by this much
 
 _EVENT_KEY_MAP = {
     Qt.Key_A: 0,
@@ -68,11 +71,13 @@ class GlobalKeyFilter(QObject):
             in_text = isinstance(focused, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox))
 
             if not in_text:
-                if key == Qt.Key_Right:
-                    next_epoch(self._ui)
-                    return True
-                if key == Qt.Key_Left:
-                    prev_epoch(self._ui)
+                if key in (Qt.Key_Right, Qt.Key_Left):
+                    direction = 1 if key == Qt.Key_Right else -1
+                    if event.modifiers() & Qt.ShiftModifier:
+                        nudge(self._ui, direction * SCROLL_STEP_S)
+                    elif not snap(self._ui):
+                        # A scrolled view snaps back onto the epoch grid first
+                        (next_epoch if direction > 0 else prev_epoch)(self._ui)
                     return True
                 if key == Qt.Key_Backspace:
                     erase_events_in_rectangles(self._ui)
@@ -183,7 +188,7 @@ class Ui_MainWindow(QMainWindow):
         after = self.events.artefact_epochs()
         if after != before:
             sync_clean(self.scoring, before, after)
-        self.SignalWidget.draw_events(self.events, self.this_epoch)
+        self.SignalWidget.draw_events(self.events, visible_span(self))
         self.HypnogramWidget.update_events(self)
         self.save_scoring()
         return result

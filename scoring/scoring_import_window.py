@@ -8,6 +8,7 @@ from scoring_model.event_records import (
     add_records, artefact_flag_records, events_from_records, sleeptrip_event_records,
 )
 from utilities.refresh_gui import _update_export_menu_state
+from utilities.view_offset import visible_span
 from scoring_model.events import N_SLOTS, Events
 from scoring_model.formats import FORMATS
 from widgets.resolveDialog import resolve_loaded
@@ -199,5 +200,5 @@ def scoring_import_window(ui, filetype):
                 records = artefact_flag_records(flags, slot, label, epolen)
                 ui.edit_events(lambda events: add_records(events, records))
                 return
-    ui.SignalWidget.draw_events(ui.events, ui.this_epoch)
+    ui.SignalWidget.draw_events(ui.events, visible_span(ui))
     ui.HypnogramWidget.update_events(ui)

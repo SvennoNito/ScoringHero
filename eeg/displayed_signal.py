@@ -31,6 +31,7 @@ from signal_processing.compute_epoch_periodogram import (
     precompute_all_epoch_periodograms,
 )
 from signal_processing.compute_spectogram import compute_spectogram
+from signal_processing.compute_slope import compute_slope
 from signal_processing.freqs_of_interest import freqs_of_interest
 from signal_processing.spectogram_to_ui import spectogram_to_ui
 from utilities.busy_indicator import run_busy
@@ -229,7 +230,7 @@ def _compute_wavelet_normalisation(ui):
 
 
 def _compute_spectrogram(ui):
-    ui.power, ui.freqs, ui.freqsOI, ui.swa = spectogram_to_ui(ui)
+    ui.power, ui.freqs, ui.freqsOI, ui.swa, ui.slope = spectogram_to_ui(ui)
 
 
 def _reset_wavelet_cache(ui):
@@ -245,7 +246,7 @@ _COMPUTE = {
 
 # ui attributes holding the data of each part kept in the disk cache
 _PART_DATA = {
-    "spectrogram": ("power", "freqs", "swa"),
+    "spectrogram": ("power", "freqs", "swa", "slope"),
     "wavelet_normalisation": ("tf_freqs", "tf_norm_median", "tf_norm_iqr", "tf_norm_rms", "tf_norm_median_linear"),
     "epoch_periodograms": ("epoch_periodogram_freqs", "epoch_periodogram_power"),
 }
@@ -342,6 +343,8 @@ def _execute(ui, store, p, report=None):
                                {name: getattr(ui, name) for name in _PART_DATA[part]})
     if "spectrogram" in p.restore:
         ui.freqsOI = freqs_of_interest(ui.freqs, ui.config)
+        if getattr(ui, "slope", None) is None:  # cache file written before the slope existed
+            ui.slope = compute_slope(ui.power, ui.freqs)
 
     for part in p.write:
         store.disk[part] = (p.state.parts[part], store.parts[part][p.state.parts[part]])

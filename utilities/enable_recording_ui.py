@@ -8,3 +8,4 @@ def enable_recording_ui(ui):
                     ui.action_add_signal):
         control.setEnabled(True)
     ui.HypnogramSlider.enable_slider()
+    ui.NavigationSlider.setEnabled(True)

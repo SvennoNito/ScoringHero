@@ -28,16 +28,21 @@ class EpochNavigator(QObject):
         self._heavy.setSingleShot(True)
         self._heavy.timeout.connect(self._paint_heavy)
 
+    def schedule(self):
+        """Repaint the panels for the current view: the cheap ones at the next event
+        loop drain, the expensive ones once the view stands still."""
+        self._light.start()
+        # Restarted by every request: the expensive panels are computed once, for the
+        # epoch navigation actually stops on.
+        self._heavy.start(self.SETTLE_MS)
+
     def goto(self, epoch):
         """Show `epoch` (clamped to the recording), scheduling the redraws."""
         epoch = max(0, min(int(epoch), self._ui.numepo - 1))
         if epoch == self._ui.this_epoch:
             return
         self._ui.this_epoch = epoch
-        self._light.start()
-        # Restarted by every request: the expensive panels are computed once, for the
-        # epoch navigation actually stops on.
-        self._heavy.start(self.SETTLE_MS)
+        self.schedule()
 
     def flush(self):
         """Paint everything still pending right now (tests, screenshots, video scenes)."""
@@ -55,10 +60,20 @@ class EpochNavigator(QObject):
         refresh_heavy(self._ui)
 
 
-def navigate_to(ui, epoch):
-    """Move to `epoch` through the ui's (lazily created) coalescing navigator."""
+def _navigator(ui):
+    """The ui's coalescing navigator, made on first use."""
     navigator = getattr(ui, "epoch_navigator", None)
     if navigator is None:
         navigator = EpochNavigator(ui)
         ui.epoch_navigator = navigator
-    navigator.goto(epoch)
+    return navigator
+
+
+def navigate_to(ui, epoch):
+    """Move to `epoch` through the ui's (lazily created) coalescing navigator."""
+    _navigator(ui).goto(epoch)
+
+
+def request_redraw(ui):
+    """Repaint for a view change that is not an epoch change (continuous scrolling)."""
+    _navigator(ui).schedule()

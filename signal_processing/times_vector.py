@@ -45,6 +45,24 @@ class EpochTimes:
     def __iter__(self):
         return (self[i] for i in range(len(self)))
 
+    def shifted(self, epoch, offset_s):
+        """The epoch's window moved by `offset_s` seconds (continuous scrolling), clipped
+        to the recording. The border stays where the epoch is, so the epoch borders move
+        through the panel while scrolling."""
+        shift = int(round(offset_s * self.srate))
+        limit = int(self.ends[-1])
+        start = min(max(int(self.starts[epoch]) + shift, 0), limit - 1)
+        end = min(max(int(self.ends[epoch]) + shift, start + 1), limit)
+        indices = np.arange(start, end)
+        return indices / self.srate, indices, self.borders[epoch]
+
+
+def epoch_window(times_and_indices, epoch, offset_s=0.0):
+    """(times, indices, border) shown for `epoch`, scrolled by `offset_s` seconds."""
+    if not offset_s:
+        return times_and_indices[epoch]
+    return times_and_indices.shifted(epoch, offset_s)
+
 
 def turn_into_epochs(npoints, epolen, srate, extend_l, extend_r):
     """Epoch ranges of a recording of `npoints` samples (see EpochTimes)."""

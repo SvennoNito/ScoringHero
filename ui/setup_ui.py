@@ -45,6 +45,9 @@ from help.open_help_selection_box import open_help_selection_box
 from paint_event.rectangle_events import event_hotkey, erase_events_in_rectangles
 from scoring_model.events import N_SLOTS
 from export.export_sleep_report import export_sleep_report
+from eeg.import_brainvision_markers import import_brainvision_markers
+from utilities.view_offset import rebase, set_offset, offset
+from utilities.wheel_zoom import install_wheel_zoom
 from functools import partial
 
 def setup_ui(ui, MainWindow):
@@ -66,6 +69,7 @@ def setup_ui(ui, MainWindow):
     ui.SpectogramWidget = SpectogramWidget(ui.centralwidget, ui.app_path)
     ui.HypnogramWidget = HypnogramWidget(ui.centralwidget)
     ui.HypnogramSlider = HypnogramSlider(ui.centralwidget)
+    ui.NavigationSlider = NavigationSlider(ui.centralwidget)
     ui.RectanglePower = RectanglePower(ui.centralwidget)
     ui.PaintEventWidget = PaintEventWidget()
     ui.TFWidget = TFWidget(ui.centralwidget, ui.app_path)
@@ -80,12 +84,17 @@ def setup_ui(ui, MainWindow):
     ui.HypnogramSlider.slider.valueChanged.connect(
         lambda value, ui=ui: move_swa_slider(value, ui)
     )
+    ui.NavigationSlider.offsetChanged.connect(lambda seconds, ui=ui: set_offset(ui, seconds))
+    ui.NavigationSlider.released.connect(lambda ui=ui: _recentre_navigation_slider(ui))
     ui.PaintEventWidget.changesMade.connect(lambda ui=ui: paint_event_handler(ui))
+    install_wheel_zoom(ui)
 
     # Layout
-    # Rows 10-77  (68 rows): main EEG signal panel
-    layout.addWidget(ui.SignalWidget.axes, 10, 0, 68, 101)
-    layout.addWidget(ui.PaintEventWidget, 10, 0, 68, 101)
+    # Rows 10-76  (67 rows): main EEG signal panel
+    layout.addWidget(ui.SignalWidget.axes, 10, 0, 67, 101)
+    layout.addWidget(ui.PaintEventWidget, 10, 0, 67, 101)
+    # Row 77: continuous navigation slider under the signal panel
+    layout.addWidget(ui.NavigationSlider, 77, 0, 1, 101)
     # Rows 78-94  (17 rows): time-frequency panel
     layout.addWidget(ui.TFWidget.graphics, 78, 0, 17, 101)
     # Rows 0-9: top panels (unchanged)
@@ -116,6 +125,10 @@ def setup_ui(ui, MainWindow):
     ui.menu = QMenuBar(MainWindow)
     ui.menu.setGeometry(QRect(0, 0, 800, 22))
     ui.menu.setObjectName("menu")
+
+    # Stopwatch in the right corner: how long the open recording has been on screen
+    ui.SessionClock = SessionClock(ui.menu)
+    ui.menu.setCornerWidget(ui.SessionClock)
 
     # File menu
     ui.menu_file = QMenu("File", ui.menu)
@@ -177,6 +190,16 @@ def setup_ui(ui, MainWindow):
             ui.action_load_sleeptrip_events.triggered.connect(lambda: scoring_import_window(ui, filetype="sleeptrip_events"))
             ui.submenu_scoring.addAction(ui.action_load_sleeptrip_events)
 
+    # Import events submenu
+    ui.submenu_import_events = QMenu("Import events", ui.menu_file)
+    ui.submenu_import_events.setIcon(icon("file-up"))
+    ui.submenu_import_events.setObjectName("submenu_import_events")
+    ui.menu_file.addMenu(ui.submenu_import_events)
+    ui.action_import_vmrk = QAction("Import BrainVision format (.vmrk)", ui)
+    ui.action_import_vmrk.setObjectName("action_import_vmrk")
+    ui.action_import_vmrk.triggered.connect(lambda: import_brainvision_markers(ui))
+    ui.submenu_import_events.addAction(ui.action_import_vmrk)
+
 
     ui.action_save_scoring = QAction(icon("save"), "Save to", MainWindow)
     ui.action_save_scoring.setObjectName("action_save_scoring")
@@ -223,7 +246,7 @@ def setup_ui(ui, MainWindow):
     ui.action_wake = QAction("Wake",MainWindow)
     ui.action_wake.setObjectName("action_wake")
     ui.action_wake.triggered.connect(partial(score_stage, "Wake", ui))
-    ui.action_wake.setShortcut("W")
+    ui.action_wake.setShortcuts(["W", "0"])
     ui.menu_stages.addAction(ui.action_wake)
     ui.action_N1 = QAction("N1", MainWindow)
     ui.action_N1.setObjectName("action_N1")
@@ -243,7 +266,7 @@ def setup_ui(ui, MainWindow):
     ui.action_REM = QAction("REM", MainWindow)
     ui.action_REM.setObjectName("action_REM")
     ui.action_REM.triggered.connect(partial(score_stage, "REM", ui))
-    ui.action_REM.setShortcut("R")
+    ui.action_REM.setShortcuts(["R", "5"])
     ui.menu_stages.addAction(ui.action_REM)
     ui.action_inconclusive = QAction("Inconclusive", MainWindow)
     ui.action_inconclusive.setObjectName("action_inconclusive")
@@ -613,6 +636,12 @@ def setup_ui(ui, MainWindow):
 
     # Makes GUI listen to key strokes
     MainWindow.keyPressEvent = ui.keyPressEvent
+
+
+def _recentre_navigation_slider(ui):
+    """Slider released: keep the view, bring the handle back towards the middle."""
+    rebase(ui)
+    ui.NavigationSlider.show_offset(offset(ui))
 
 
 def _delete_all_events(ui):

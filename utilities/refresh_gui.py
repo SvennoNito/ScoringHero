@@ -1,6 +1,7 @@
 from signal_processing.compute_epoch_periodogram import compute_epoch_periodogram
 from utilities.tf_config_helper import call_tf_widget
 from utilities.overlay_state import get_overlay_signal_for_display
+from utilities.view_offset import offset, view_epoch, visible_span
 
 
 def refresh_gui(ui):
@@ -13,14 +14,16 @@ def refresh_light(ui):
     """Panels cheap enough to repaint on every epoch change during fast navigation."""
     # Update EEG signal
     ui.SignalWidget.update_signal(ui.config, ui.eeg_data_display, ui.times, ui.this_epoch,
-                                   get_overlay_signal_for_display(ui))
+                                   get_overlay_signal_for_display(ui), offset(ui))
 
     # Update display text
     ui.StatusReadout.update(ui)
 
-    # Update epoch indicator lines
-    ui.SpectogramWidget.update_epoch_indicator(ui.this_epoch)
-    ui.HypnogramWidget.update_epoch_indicator(ui.this_epoch)
+    # Update epoch indicator lines; while scrolling they follow the epoch in the middle
+    # of the panel
+    epoch = view_epoch(ui)
+    ui.SpectogramWidget.update_epoch_indicator(epoch)
+    ui.HypnogramWidget.update_epoch_indicator(epoch)
 
     # Remove green rectangles
     ui.PaintEventWidget.reset()
@@ -31,7 +34,7 @@ def refresh_light(ui):
     ui.SignalWidget.text_period.setText("")
 
     # Draw annotations
-    ui.SignalWidget.draw_events(ui.events, ui.this_epoch)
+    ui.SignalWidget.draw_events(ui.events, visible_span(ui))
 
     # Update export menu state based on scoring
     _update_export_menu_state(ui)

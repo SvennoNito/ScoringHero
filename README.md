@@ -200,11 +200,13 @@ Predictions are imported as a scoring you can review, correct and export.
 
 | Key | Action |
 |-----|--------|
-| `W` `1` `2` `3` `R` `I` | Score Wake / N1 / N2 / N3 / REM / Inconclusive |
+| `W`/`0` `1` `2` `3` `R`/`5` `I` | Score Wake / N1 / N2 / N3 / REM / Inconclusive |
 | `Delete` / `Q` | Clear score / toggle uncertain |
 | `A`, `F1`–`F12` | Mark drawn region as event; hold + click relabels |
 | `Backspace` | Erase events in drawn selection |
-| `←` `→` | Previous / next epoch |
+| `←` `→` | Previous / next epoch (first press snaps a scrolled view back onto the epoch grid) |
+| `Shift`+`←` `→` | Scroll the signal panel by one second (same as the slider under the panel) |
+| Mouse wheel over the signal panel | Zoom the amplitude of all channels |
 | `Z` | Zoom on selection |
 | `Ctrl+S` / `Ctrl+C` / `Ctrl+F` | Save / configuration / filter |
 | `Ctrl+G` / `Ctrl+N` / `Ctrl+K` | GSSC / NIDRA / MT-KCD |
@@ -241,6 +243,15 @@ Predictions are imported as a scoring you can review, correct and export.
 | Zurich VIS | `.vis` | first line offset, then `<epoch> <code> [comment]`; `0 1 2 3 r`, `e` = repeat previous; 20 s epochs |
 
 Epoch-count and stage-name mismatches are checked for every format: one extra/missing epoch is dropped/filled with a warning; more asks to cancel or truncate/copy the last epoch; unknown stages ask to cancel or set *unscored*.
+
+</details>
+
+<details>
+<summary><strong>Event import</strong></summary>
+
+| Format | Ext. | Notes |
+|--------|------|-------|
+| BrainVision markers | `.vmrk` | File → Import events; `Mk<n>=<type>,<description>,<position>,<size>,…` lines, positions read at the recording's sampling rate. A dialog assigns every marker kind (description, or type when empty) to a function-key event slot and names it |
 
 </details>
 

@@ -146,6 +146,13 @@ class Events:
                 for slot, spans in enumerate(self._spans)
                 for (start, end), epochs in zip(spans, self.epochs(slot)) if epoch in epochs]
 
+    def events_in_range(self, start, end):
+        """(slot, start, end) of every event overlapping the time range in seconds,
+        ordered by slot, then time."""
+        return [(slot, span_start, span_end)
+                for slot, spans in enumerate(self._spans)
+                for span_start, span_end in spans if span_start < end and start < span_end]
+
     def next_event_epoch(self, epoch):
         """Next 0-based epoch covered by any event, searching after `epoch` and wrapping
         around, ending with `epoch` itself (like the Scoring queries). None if no epoch has an event."""

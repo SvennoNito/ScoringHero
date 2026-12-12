@@ -3,6 +3,7 @@ slot). Seam: `ui.SignalWidget.event_boxes`, the pyqtgraph region items drawn for
 displayed epoch's events."""
 
 from scoring_model.events import N_SLOTS
+from utilities.view_offset import visible_span
 from utilities.refresh_gui import refresh_gui
 
 
@@ -29,9 +30,12 @@ def _visible_regions(ui):
 
 
 def _expected_regions(ui, epoch):
+    """Events overlapping the displayed window of `epoch`, which includes the display
+    extension on both sides (see utilities.view_offset.visible_span)."""
+    assert ui.this_epoch == epoch
     return sorted(
         (ui.events.colour(slot), (float(start), float(end)))
-        for slot, start, end in ui.events.events_in_epoch(epoch)
+        for slot, start, end in ui.events.events_in_range(*visible_span(ui))
     )
 
 
@@ -75,15 +79,14 @@ def test_navigating_back_and_forth_updates_regions_without_leftovers(loaded_ui):
 
     _goto(ui, 0)
     assert _visible_regions(ui) == _expected_regions(ui, 0)
-    assert len(_visible_regions(ui)) == 3
+    assert ((100, 149, 237, 100), (0.0, 5.0)) in _visible_regions(ui)
 
     _goto(ui, 1)
     assert _visible_regions(ui) == _expected_regions(ui, 1)
-    assert len(_visible_regions(ui)) == 1
+    assert ((140, 86, 75, 100), (float(length), float(length + 3))) in _visible_regions(ui)
 
     _goto(ui, 0)
     assert _visible_regions(ui) == _expected_regions(ui, 0)
-    assert len(_visible_regions(ui)) == 3
 
 
 def test_redraw_gui_keeps_regions_visible(loaded_ui):

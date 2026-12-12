@@ -260,7 +260,8 @@ def test_execute_reports_filtering_then_computing_spectrogram_as_it_runs(tmp_pat
     assert _built(p.rows) == [0] and p.compute == ("spectrogram",)
 
     def fake_spectrogram(u):
-        u.power, u.freqs, u.freqsOI, u.swa = np.zeros(1), np.zeros(1), np.zeros(1), np.zeros(1)
+        u.power, u.freqs, u.freqsOI = np.zeros(1), np.zeros(1), np.zeros(1)
+        u.swa, u.slope = np.zeros(1), np.zeros(1)
 
     monkeypatch.setattr(ds, "_COMPUTE", {**ds._COMPUTE, "spectrogram": fake_spectrogram})
 

@@ -4,6 +4,8 @@ from .spectogramWidget import SpectogramWidget
 from .hypnogramWidget import HypnogramWidget
 from .spectogramSlider import SpectogramSlider
 from .hypnogramSlider import HypnogramSlider
+from .navigationSlider import NavigationSlider
+from .sessionClock import SessionClock
 from .paintEventWidget import PaintEventWidget
 from .rectanglePower import RectanglePower
 from .configurationWindow import ConfigurationWindow

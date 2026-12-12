@@ -1,10 +1,11 @@
 from signal_processing.sample_from_selection import sample_from_selection
 from signal_processing.channel_from_selection import channel_from_selection
+from utilities.view_offset import view_window
 
 def eeg_from_rectangle(ui, converted_corners, converted_shape):
 
     # Selected sample points
-    samples, times = sample_from_selection(ui.times, ui.this_epoch, converted_corners[-1])
+    samples, times = sample_from_selection(view_window(ui), converted_corners[-1])
 
     # Select channel
     displayed_channel, channel = channel_from_selection(ui.config, converted_corners[-1], converted_shape[-1])

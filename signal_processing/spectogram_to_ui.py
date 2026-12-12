@@ -1,4 +1,5 @@
 from .compute_swa import compute_swa
+from .compute_slope import compute_slope
 from .freqs_of_interest import freqs_of_interest
 from .compute_spectogram import compute_spectogram
 from utilities.overlay_state import get_active_analysis_data
@@ -16,7 +17,8 @@ def spectogram_to_ui(ui):
     )
     freqsOI = freqs_of_interest(freqs, ui.config)
     swa = compute_swa(power, freqs)
-    return power, freqs, freqsOI, swa
+    slope = compute_slope(power, freqs)
+    return power, freqs, freqsOI, swa, slope
 
 
-# Usage: ui.power, ui.freqs, ui.freqsOI, ui.swa = spectogram_wrapper(ui)
+# Usage: ui.power, ui.freqs, ui.freqsOI, ui.swa, ui.slope = spectogram_wrapper(ui)

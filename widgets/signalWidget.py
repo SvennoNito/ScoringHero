@@ -6,6 +6,7 @@ import numpy as np
 from utilities.clock_time_format import parse_start_time, format_clock_time
 from utilities.format_amplitude import format_amplitude
 from signal_processing import *
+from signal_processing.times_vector import epoch_window
 from style.plot_style import soften_axes
 from .channelPill import ChannelPill
 
@@ -95,11 +96,12 @@ class SignalWidget(QWidget):
         for pill in self.written_channel_labels:
             pill.refresh()
 
-    def draw_events(self, events, this_epoch):
+    def draw_events(self, events, span):
         """Show a box, positioned and coloured, for every event of `events` that overlaps
-        the 0-based epoch; existing boxes are repositioned, recoloured and shown or hidden
-        in place, new ones made only when more are needed than exist."""
-        spans = events.events_in_epoch(this_epoch)
+        the displayed time span (start, end) in seconds; existing boxes are repositioned,
+        recoloured and shown or hidden in place, new ones made only when more are needed
+        than exist."""
+        spans = events.events_in_range(*span)
         while len(self.event_boxes) < len(spans):
             box = pg.LinearRegionItem(pen=pg.mkPen(color=(0, 0, 0), width=3))
             self.axes.addItem(box)
@@ -153,10 +155,12 @@ class SignalWidget(QWidget):
         area.setPen(QPen(Qt.NoPen))
         return area
 
-    def draw_signal(self, config, eeg_data, times_and_indices, this_epoch, eeg_data_overlay=None):
+    def draw_signal(self, config, eeg_data, times_and_indices, this_epoch, eeg_data_overlay=None,
+                    offset_s=0.0):
         """Draw the epoch with the current configuration: everything that can change
         without changing the set of items (data, colours, positions, axis ranges) is
-        set in place; items are only created or dropped when their number changes."""
+        set in place; items are only created or dropped when their number changes.
+        `offset_s` scrolls the displayed window away from the epoch (see view_offset)."""
         # Indices of visible channels
         index_visible_chans = [
             counter for counter, info in enumerate(config[1]) if info["Display_on_screen"]
@@ -164,9 +168,7 @@ class SignalWidget(QWidget):
         numchans_visible = len(index_visible_chans)
 
         ## Extract times vector
-        times = times_and_indices[this_epoch][0]
-        index_times = times_and_indices[this_epoch][1]
-        borders = times_and_indices[this_epoch][2]
+        times, index_times, borders = epoch_window(times_and_indices, this_epoch, offset_s)
 
         stack = config[0].get("Stack_channels", False)
         z_standardize = config[0].get("Robust_z_standardize", False)
@@ -303,20 +305,15 @@ class SignalWidget(QWidget):
             self.grid_item = None
         self.axes.showGrid(x=show_vertical_grid, y=False)
 
-        # Darker areas on both sides
+        # Darker areas on both sides: the epoch's extension, which scrolls with the epoch
         self._resize_pool(self.dark_area, 2, self._new_dark_area)
-        bottom, top = self.axes.viewRange()[1]
-        self.dark_area[0].setRect(
-            times[0], top, config[0]["Extension_epoch_s"][0] if this_epoch > 0 else 0, bottom - top)
-        self.dark_area[1].setRect(
-            borders[1], top,
-            config[0]["Extension_epoch_s"][1] if this_epoch < len(times_and_indices) - 1 else 0,
-            bottom - top)
+        self._place_dark_areas(config, borders, this_epoch, len(times_and_indices))
 
         # Thicker vertical line in the middle
         self.divide_center_line(borders)
 
-    def update_signal(self, config, eeg_data, times_and_indices, this_epoch, eeg_data_overlay=None):
+    def update_signal(self, config, eeg_data, times_and_indices, this_epoch, eeg_data_overlay=None,
+                      offset_s=0.0):
         # Indices of visible channels
         index_visible_chans = [
             counter for counter, info in enumerate(config[1]) if info["Display_on_screen"]
@@ -324,9 +321,7 @@ class SignalWidget(QWidget):
         numchans_visible = len(index_visible_chans)
 
         # Extract times and indices
-        times = times_and_indices[this_epoch][0]
-        index_times = times_and_indices[this_epoch][1]
-        borders = times_and_indices[this_epoch][2]
+        times, index_times, borders = epoch_window(times_and_indices, this_epoch, offset_s)
 
         # Thicker vertical line in the middle
         self.divide_center_line(borders)
@@ -384,9 +379,16 @@ class SignalWidget(QWidget):
         self.adjust_time_axis(config, times)
 
         # Adjust dark areas
-        bottom, top  = self.axes.viewRange()[1]
-        self.dark_area[0].setRect(times[0], top, config[0]["Extension_epoch_s"][0] if this_epoch > 0 else 0, bottom-top)
-        self.dark_area[1].setRect(borders[1], top, config[0]["Extension_epoch_s"][1] if this_epoch < len(times_and_indices)-1 else 0, bottom-top)
+        self._place_dark_areas(config, borders, this_epoch, len(times_and_indices))
+
+    def _place_dark_areas(self, config, borders, this_epoch, n_epochs):
+        """Shade the display extension left and right of the epoch, except at the
+        recording's ends where there is none."""
+        bottom, top = self.axes.viewRange()[1]
+        left = config[0]["Extension_epoch_s"][0] if this_epoch > 0 else 0
+        right = config[0]["Extension_epoch_s"][1] if this_epoch < n_epochs - 1 else 0
+        self.dark_area[0].setRect(borders[0] - left, top, left, bottom - top)
+        self.dark_area[1].setRect(borders[1], top, right, bottom - top)
 
     def adjust_time_axis(self, config, times):
         time_unit = config[0]["EEG_panel_time_unit"]

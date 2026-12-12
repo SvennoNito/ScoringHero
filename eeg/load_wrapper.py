@@ -29,6 +29,7 @@ from utilities.enable_recording_ui import enable_recording_ui
 from utilities.refresh_gui import _update_export_menu_state
 from utilities.busy_indicator import run_busy
 from utilities.overlay_state import drop_overlay_signal
+from utilities.view_offset import reset as reset_view_offset
 from .displayed_signal import settings_changed
 
 
@@ -52,6 +53,9 @@ def _repair_stored_sampling_rate(ui, srate):
 
 def _reset_for_new_recording(ui):
     ui.this_epoch = 0
+    ui.slope = None  # belongs to the previous recording until the spectrogram is there
+    reset_view_offset(ui)
+    ui.SessionClock.restart()  # the stopwatch counts the time spent on this recording
     clear_comparison(ui)  # a comparison scoring belongs to the previous recording
 
     # A newly loaded primary recording invalidates any loaded overlay signal
@@ -225,6 +229,7 @@ def _show_loaded(ui, loaded):
     ui.EpochCounter.set_total(ui.numepo)
 
     def shown():
+        reset_view_offset(ui)  # the slider scale follows the recording's epoch length
         apply_tf_visibility(ui)
         _update_export_menu_state(ui)
         enable_recording_ui(ui)

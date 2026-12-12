@@ -81,6 +81,22 @@ _Avoid_: widget, plot, view
 An image (PNG, JPEG, TIFF, BMP, WEBP) or vector file (SVG, PDF) of the whole main window or of one visible panel, saved from the Utilities menu. Not the scoring export.
 _Avoid_: snapshot, figure export
 
+**Navigation slider**:
+The horizontal slider under the signal panel; drags the displayed window continuously through the recording (up to one epoch length per drag; [Shift] + arrow key does the same in one-second steps). Released, it returns to its middle without moving the view.
+_Avoid_: scroll bar, time slider
+
+**View offset**:
+How far the signal panel is scrolled away from the epoch-aligned window, in seconds. Arrow keys and stage keys snap it back to zero before they navigate or score; the epoch counter, stage badge and epoch indicators follow the epoch in the middle of the panel while it is not zero.
+_Avoid_: scroll position, pan
+
+**Session clock**:
+The stopwatch in the right corner of the menu bar counting how long the open recording has been on screen (hh:mm:ss). Restarts with every imported recording.
+_Avoid_: timer, stopwatch (alone)
+
+**Aperiodic slope**:
+The slope of the aperiodic (1/f) background of an epoch's power spectrum, computed with FLAT (the 2–24 Hz baseline slope). Shown [min max] scaled as the blue background curve of the hypnogram, next to the grey SWA curve.
+_Avoid_: exponent, 1/f slope
+
 ### Filtering
 
 **Cutoff frequency**:

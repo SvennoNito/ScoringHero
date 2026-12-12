@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 
 from .clock_time_format import format_clock_time_hms, parse_start_time
+from .view_offset import view_epoch
 
 MAX_NAME_LENGTH = 20
 
@@ -26,10 +27,11 @@ class EpochStatus(NamedTuple):
 
 
 def epoch_status(ui):
-    """Status of epoch `ui.this_epoch`: stage (Unscored when it has none), confidence
+    """Status of the epoch in the middle of the signal panel (`ui.this_epoch` unless the
+    view is scrolled between epochs): stage (Unscored when it has none), confidence
     ("Not sure" at 0, "—" when it has none), the comparison scoring's stage labelled by
     its name, and the clock time the epoch starts at."""
-    epoch, scoring = ui.this_epoch, ui.scoring
+    epoch, scoring = view_epoch(ui), ui.scoring
     stage = scoring.stage(epoch)
     confidence = scoring.confidence(epoch)
     if confidence is None:

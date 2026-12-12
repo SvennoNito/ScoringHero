@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QSpinBox, QStac
 from eeg.datatypes import scoring_path
 from style.roles import set_role
 from utilities.epoch_status import epoch_status
+from utilities.view_offset import view_epoch
 from widgets.stageBadge import StageBadge, stage_text_color, stage_tint
 
 
@@ -110,7 +111,7 @@ class StatusReadout:
         for label in (self.stage, self.comparison, self.confidence, self.clock, self.state, self.file):
             label.setFont(QApplication.font())
         status = epoch_status(ui)
-        self.epoch.show_epoch(ui.this_epoch)
+        self.epoch.show_epoch(view_epoch(ui))
         self.stage.setText(status.stage)
         self.stage.setStyleSheet(
             f"background: {stage_tint(status.stage)}; color: {stage_text_color(status.stage)};"

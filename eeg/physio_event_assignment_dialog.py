@@ -11,22 +11,25 @@ from scoring_model.events import N_SLOTS
 
 
 class PhysioEventAssignmentDialog(QDialog):
-    """One row per EventValue: an Event-slot dropdown (Skip, A, F1..F12; default = next
-    unused slot in order of first appearance, starting at F1 -- slot 0/"A" is never
-    auto-assigned) and an editable label (default = `entry.default_label`)."""
+    """One row per event value (anything with `value` and `default_label`): an Event-slot
+    dropdown (Skip, A, F1..F12; default = next unused slot in order of first appearance,
+    starting at F1 -- slot 0/"A" is never auto-assigned) and an editable label (default =
+    `entry.default_label`). `title` and `intro` name where the events come from."""
 
-    def __init__(self, entries, parent=None):
+    DEFAULT_INTRO = (
+        "The selected file(s) contain event markers.\n"
+        "Assign each distinct value to an event slot (or 'Skip' to ignore it):\n"
+        "Only slot A makes ScoringHero treat the covered epochs as artefacts."
+    )
+
+    def __init__(self, entries, parent=None, title="Assign Physio Events to Slots", intro=None):
         super().__init__(parent)
-        self.setWindowTitle("Assign Physio Events to Slots")
+        self.setWindowTitle(title)
 
         outer_layout = QVBoxLayout()
         outer_layout.setContentsMargins(16, 16, 16, 16)
         outer_layout.setSpacing(10)
-        outer_layout.addWidget(QLabel(
-            "The selected file(s) contain event markers.\n"
-            "Assign each distinct value to an event slot (or 'Skip' to ignore it):\n"
-            "Only slot A makes ScoringHero treat the covered epochs as artefacts."
-        ))
+        outer_layout.addWidget(QLabel(intro or self.DEFAULT_INTRO))
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
