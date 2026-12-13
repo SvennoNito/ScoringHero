@@ -25,7 +25,10 @@ class SignalWidget(QWidget):
         soften_axes(self.axes)
         self.axes.showGrid(x=True, y=True, alpha=1)
         self.written_channel_labels = []
-        self.axes.getViewBox().sigResized.connect(self._refresh_channel_labels)
+        # Full-rate data of the traces currently shown, for redrawing them at the new
+        # detail level when the panel is resized (see _set_trace).
+        self._traces = []
+        self.axes.getViewBox().sigResized.connect(self._on_resized)
         # self.setWindowFlags(Qt.FramelessWindowHint)
         # self.setAttribute(Qt.WA_TranslucentBackground)
 
@@ -92,9 +95,46 @@ class SignalWidget(QWidget):
             self._pen_cache[key] = pen
         return pen
 
-    def _refresh_channel_labels(self):
+    def _on_resized(self):
         for pill in self.written_channel_labels:
             pill.refresh()
+        # The panel got wider or narrower: the traces are decimated to its pixel
+        # columns, so they are pushed again at the new width.
+        for item, times, values in self._traces:
+            item.setData(*self._decimate(times, values))
+
+    def _panel_px(self):
+        """Pixel columns the traces have to fill."""
+        return max(1, int(self.axes.getViewBox().width()))
+
+    def _decimate(self, times, values):
+        """`times, values` reduced to the minimum and the maximum of the samples falling
+        into each pixel column of the panel. The drawn line covers the same pixels the
+        full-rate trace would: peak-to-peak amplitude is preserved exactly, which plain
+        subsampling would not do (a peak can move by at most one column). Below two
+        samples per column the data is passed through unchanged, so a zoomed-in view
+        stays exact."""
+        px = self._panel_px()
+        if len(values) < 2 * px:
+            return times, values
+        # Column edges, so the last column keeps the samples a fixed block size would
+        # drop at the end of the window.
+        edges = np.unique((np.arange(px) * (len(values) / px)).astype(np.intp))
+        out = np.empty(2 * len(edges), dtype=values.dtype)
+        out[0::2] = np.minimum.reduceat(values, edges)
+        out[1::2] = np.maximum.reduceat(values, edges)
+        tt = np.empty(2 * len(edges), dtype=times.dtype)
+        tt[0::2] = times[edges]
+        tt[1::2] = times[edges]
+        tt[-1] = times[-1]  # the trace spans the whole window, up to its last sample
+        return tt, out
+
+    def _set_trace(self, item, times, values, pen):
+        """Show `values` on `item`, decimated to the panel's pixel columns, and keep the
+        full-rate copy for the next resize."""
+        self._traces.append((item, times, values))
+        tt, vv = self._decimate(times, values)
+        item.setData(tt, vv, pen=pen)
 
     def draw_events(self, events, span):
         """Show a box, positioned and coloured, for every event of `events` that overlaps
@@ -175,6 +215,7 @@ class SignalWidget(QWidget):
         show_zero_lines = config[0].get("Show_zero_lines", True)
         show_amplitude_lines = config[0].get("Show_amplitude_lines", True)
 
+        self._traces = []
         self._resize_pool(self.drawn_signals, numchans_visible, pg.PlotDataItem)
         self._resize_pool(self.drawn_overlay_signals,
                           numchans_visible if eeg_data_overlay is not None else 0, pg.PlotDataItem)
@@ -206,19 +247,21 @@ class SignalWidget(QWidget):
                 self.drawn_zerolines[chan_counter].setPos(chan["Vertical_shift"] - chan_y_offset)
 
             # Plot EEG
-            self.drawn_signals[chan_counter].setData(
+            self._set_trace(
+                self.drawn_signals[chan_counter],
                 times,
                 self._standardize_or_scale(data, config, visible_counter, chan_y_offset, z_standardize),
-                pen=pen,
+                pen,
             )
 
             # Plot overlay comparison signal on top of the same channel, if loaded
             if eeg_data_overlay is not None:
                 overlay_data = eeg_data_overlay[visible_counter][index_times]
-                self.drawn_overlay_signals[chan_counter].setData(
+                self._set_trace(
+                    self.drawn_overlay_signals[chan_counter],
                     times,
                     self._standardize_or_scale(overlay_data, config, visible_counter, chan_y_offset, z_standardize),
-                    pen=self._overlay_pen(config, visible_counter),
+                    self._overlay_pen(config, visible_counter),
                 )
 
             # Amplitude lines: at z = +/-3 when standardized, else at +/- the reference amplitude
@@ -330,6 +373,7 @@ class SignalWidget(QWidget):
         z_standardize = config[0].get("Robust_z_standardize", False)
 
         has_overlay = eeg_data_overlay is not None and len(self.drawn_overlay_signals) == numchans_visible
+        self._traces = []
 
         for chan_counter, visible_counter in enumerate(index_visible_chans):
             pen = self._channel_pen(
@@ -354,19 +398,21 @@ class SignalWidget(QWidget):
                 )
 
             # Update signal
-            self.drawn_signals[chan_counter].setData(
+            self._set_trace(
+                self.drawn_signals[chan_counter],
                 times,
                 self._standardize_or_scale(data, config, visible_counter, chan_y_offset, z_standardize),
-                pen=pen,
+                pen,
             )
 
             # Update overlay comparison signal
             if has_overlay:
                 overlay_data = eeg_data_overlay[visible_counter][index_times]
-                self.drawn_overlay_signals[chan_counter].setData(
+                self._set_trace(
+                    self.drawn_overlay_signals[chan_counter],
                     times,
                     self._standardize_or_scale(overlay_data, config, visible_counter, chan_y_offset, z_standardize),
-                    pen=self._overlay_pen(config, visible_counter),
+                    self._overlay_pen(config, visible_counter),
                 )
 
             # Update position of label
