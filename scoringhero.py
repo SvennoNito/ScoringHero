@@ -159,7 +159,8 @@ class Ui_MainWindow(QMainWindow):
         self.comparison_suffix = ""
         self.scoring_save_failed = False
         self._scoring_refresh = None
-        self._scoring_dirty = False
+        self._scoring_dirty = False  # a scoring-file write is pending
+        self._hypnogram_dirty = False  # a hypnogram redraw is pending
 
         self.eeg_data_ref = None
         self.eeg_data_display_ref = None
@@ -231,6 +232,7 @@ class Ui_MainWindow(QMainWindow):
         REFRESH_MS. Both walk the whole recording, which a stage key must not wait for:
         held down, it would spend more time redrawing and rewriting than scoring."""
         self._scoring_dirty = True
+        self._hypnogram_dirty = True
         if self._scoring_refresh is None:
             self._scoring_refresh = QTimer(self)
             self._scoring_refresh.setSingleShot(True)
@@ -241,15 +243,15 @@ class Ui_MainWindow(QMainWindow):
     def flush_scoring(self, redraw=True):
         """Do a deferred refresh now, if one is pending: before anything reads the
         scoring file, when the window closes, and in tests. redraw=False writes the file
-        without touching the hypnogram, for a caller whose panels are going away."""
-        if not self._scoring_dirty:
-            return
-        self._scoring_dirty = False
-        if self._scoring_refresh is not None:
-            self._scoring_refresh.stop()
-        if redraw and self.scoring is not None:
+        without touching the hypnogram, for a caller whose panels are going away; the
+        redraw stays pending, since the window may yet stay open (a cancelled close)."""
+        if redraw and self._hypnogram_dirty and self.scoring is not None:
+            self._hypnogram_dirty = False
             self.HypnogramWidget.update_hypnogram(hypnogram_data(self))
-        self.save_scoring()
+        if self._scoring_dirty:
+            self.save_scoring()
+        if self._scoring_refresh is not None and not self._hypnogram_dirty:
+            self._scoring_refresh.stop()
 
     def save_scoring(self):
         """Write the scoring file; a failure is reported in a message box and in the status bar."""

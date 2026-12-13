@@ -91,6 +91,23 @@ def test_not_sure_refreshes_hypnogram_and_status_bar(ui):
     assert [i // 2 for i, y in enumerate(ys) if y == 0 and i % 2 == 0] == [8]
 
 
+def test_write_only_flush_keeps_the_hypnogram_redraw_pending(ui):
+    """A flush that only writes the file (a close the user then cancels) must not swallow
+    the deferred hypnogram redraw."""
+    ui.navigation.goto(3)
+    score_stage("N2", ui)
+    ui.flush_scoring()
+    ui.scoring.set(8, "REM", HUMAN)
+    ui.navigation.goto(3)
+    score_not_sure(ui)
+
+    ui.flush_scoring(redraw=False)
+    ui.flush_scoring()
+
+    ys = ui.HypnogramWidget.stage_items[stage_digit("REM")].getData()[1]
+    assert [i // 2 for i, y in enumerate(ys) if y == 0 and i % 2 == 0] == [8]
+
+
 def test_jumps_find_next_and_wrap(ui):
     n = ui.numepo
     ui.scoring.set(range(n), "N2", "GSSC", 0.9, [])
