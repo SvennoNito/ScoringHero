@@ -178,6 +178,8 @@ def scoring_import_window(ui, filetype):
     if scoring is None:
         return  # cancelled: nothing changes
 
+    ui.flush_scoring()  # pending write of the scoring being replaced, to its own file
+
     if filetype == "scoringhero":
         ui.filename = strip_scoring_suffix(ui, name_of_scoringfile)
     else:

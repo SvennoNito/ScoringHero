@@ -114,6 +114,7 @@ class MyMainWindow(QtWidgets.QMainWindow):
     def closeEvent(self, event):
         if self.ui.scoring is None:
             return  # no recording opened
+        self.ui.flush_scoring(redraw=False)  # a stage edit's deferred write must not be lost
         stages = self.ui.scoring.stages()
         n_unscored_epochs = sum(1 for stage in stages if stage is None)
         if n_unscored_epochs == 1:
@@ -143,6 +144,8 @@ class MyMainWindow(QtWidgets.QMainWindow):
 
 
 class Ui_MainWindow(QMainWindow):
+    REFRESH_MS = 150  # at most one hypnogram redraw and one scoring-file write per this
+
     def __init__(self):
         super().__init__()
         self.devmode = 0
@@ -155,6 +158,8 @@ class Ui_MainWindow(QMainWindow):
         self.comparison_name = None
         self.comparison_suffix = ""
         self.scoring_save_failed = False
+        self._scoring_refresh = None
+        self._scoring_dirty = False
 
         self.eeg_data_ref = None
         self.eeg_data_display_ref = None
@@ -200,25 +205,55 @@ class Ui_MainWindow(QMainWindow):
         self.save_scoring()
         return result
 
-    def edit_scoring(self, edit, snap=True):
+    def edit_scoring(self, edit, snap=True, advance=False):
         """The GUI step after every stage edit: the one place that knows what follows one.
         The view offset snaps back to zero first (a stage is written to the epoch the panel
-        shows), `edit` is called with the Scoring and does the edit, then the hypnogram and
-        the status bar follow, the scoring file is written and the panels are repainted.
+        shows), `edit` is called with the Scoring and does the edit, then the status bar
+        follows and the panels are repainted; the hypnogram and the scoring file follow
+        shortly after (`_schedule_scoring_refresh`).
         snap=False for an edit that is not about the displayed epoch: it leaves the view
-        where it is. Moving on to another epoch is the caller's business: it differs per
-        action. Returns what `edit` returns."""
+        where it is. advance=True moves on to the next epoch (stage keys) before anything
+        is refreshed, so the stage label jumps straight to the next epoch instead of
+        flashing the stage just written; on the last epoch there is nowhere to go and the
+        written stage is shown. Returns what `edit` returns."""
         if snap:
             self.navigation.snap()
         result = edit(self.scoring)
-        self.HypnogramWidget.update_hypnogram(hypnogram_data(self))
-        self.save_scoring()
+        if advance:
+            self.navigation.goto(self.this_epoch + 1)
+        self._schedule_scoring_refresh()
         self.StatusReadout.update(status_bar_state(self))
         self.navigation.paint()
         return result
 
+    def _schedule_scoring_refresh(self):
+        """Redraw the hypnogram and write the scoring file soon, at most once per
+        REFRESH_MS. Both walk the whole recording, which a stage key must not wait for:
+        held down, it would spend more time redrawing and rewriting than scoring."""
+        self._scoring_dirty = True
+        if self._scoring_refresh is None:
+            self._scoring_refresh = QTimer(self)
+            self._scoring_refresh.setSingleShot(True)
+            self._scoring_refresh.timeout.connect(self.flush_scoring)
+        if not self._scoring_refresh.isActive():
+            self._scoring_refresh.start(self.REFRESH_MS)
+
+    def flush_scoring(self, redraw=True):
+        """Do a deferred refresh now, if one is pending: before anything reads the
+        scoring file, when the window closes, and in tests. redraw=False writes the file
+        without touching the hypnogram, for a caller whose panels are going away."""
+        if not self._scoring_dirty:
+            return
+        self._scoring_dirty = False
+        if self._scoring_refresh is not None:
+            self._scoring_refresh.stop()
+        if redraw and self.scoring is not None:
+            self.HypnogramWidget.update_hypnogram(hypnogram_data(self))
+        self.save_scoring()
+
     def save_scoring(self):
         """Write the scoring file; a failure is reported in a message box and in the status bar."""
+        self._scoring_dirty = False  # whatever was deferred is in this write
         path = scoring_path(self)
         try:
             write_scoring(self.scoring, self.events, path)

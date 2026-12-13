@@ -10,12 +10,14 @@ the last entry so a reader never has to dig.
 
 import json
 from datetime import datetime
+from functools import cache
 from importlib.metadata import PackageNotFoundError, version as _pkg_version
 
 FORMAT_VERSION = 1
 HISTORY_LIMIT = 50  # keeps the file bounded; the oldest entries are dropped first
 
 
+@cache
 def app_version():
     """The running ScoringHero version as published (prerelease suffix included), or
     None when the package metadata is unavailable (a plain source checkout)."""

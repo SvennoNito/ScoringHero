@@ -13,6 +13,7 @@ def eeg_import_window(ui, MainWindow, datatype):
     if not name_of_eegfiles:
         return  # Exit the function if no file is selected
 
+    ui.flush_scoring()  # pending write of the open recording, before ui.filename moves on
     primary_file = name_of_eegfiles[0]
     extra_files = name_of_eegfiles[1:]
 

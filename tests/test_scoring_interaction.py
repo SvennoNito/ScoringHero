@@ -31,6 +31,27 @@ def test_score_stage_sets_human_stage_and_displayed_channels_and_advances(ui):
     assert ui.this_epoch == 4
 
 
+def test_stage_key_shows_the_next_epoch_not_the_stage_just_written(ui):
+    """The stage written must never flash in the badge: the view is on the next epoch
+    before any label is refreshed."""
+    ui.navigation.goto(3)
+    ui.scoring.set(4, "REM", HUMAN)
+
+    score_stage("N2", ui)
+
+    assert ui.this_epoch == 4
+    assert ui.StatusReadout.stage_badge.text() == "REM"  # epoch 4, not the N2 written
+
+
+def test_stage_key_on_the_last_epoch_shows_the_stage_written(ui):
+    ui.navigation.goto(ui.numepo - 1)
+
+    score_stage("N2", ui)
+
+    assert ui.this_epoch == ui.numepo - 1
+    assert ui.StatusReadout.stage_badge.text() == "N2"
+
+
 def test_clearing_stage_clears_source_and_channels(ui):
     ui.navigation.goto(0)
     score_stage("REM", ui)
@@ -63,6 +84,7 @@ def test_not_sure_refreshes_hypnogram_and_status_bar(ui):
     ui.navigation.goto(3)
 
     score_not_sure(ui)
+    ui.flush_scoring()  # the hypnogram follows a stage edit within REFRESH_MS
 
     assert ui.StatusReadout.confidence.text() == "Not sure"
     ys = ui.HypnogramWidget.stage_items[stage_digit("REM")].getData()[1]
@@ -140,6 +162,7 @@ def test_hypnogram_overlay_follows_primary_edits(ui):
     ui.navigation.goto(3)
     score_stage("REM", ui)
     score_stage("REM", ui)  # epoch 4 now disagrees nowhere new; overlay keeps epoch 8 only
+    ui.flush_scoring()
     item = ui.HypnogramWidget.comparison_items[0]
     ys = item.getData()[1]
     assert [i // 2 for i, y in enumerate(ys) if y == y and y == 0 and i % 2 == 0] == [8]

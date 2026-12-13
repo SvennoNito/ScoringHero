@@ -266,6 +266,11 @@ class HypnogramWidget(QWidget):
 
 
     def update_hypnogram(self, data):
+        if len(self.times) != data.numepo:
+            # The epoch grid changed since the last draw (epoch length, other recording):
+            # the cached time vector no longer fits the scoring, so rebuild it.
+            self.draw_hypnogram(data)
+            return
         self._fill_stage_items(data.scoring, data.numepo)
         self._redraw_comparison_overlay(data)
 

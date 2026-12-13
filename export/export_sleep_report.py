@@ -295,6 +295,7 @@ def _version_line(ui, options):
     not saved in this session the file is what the reader has."""
     if not options.get("show_version"):
         return None
+    ui.flush_scoring()  # a stage edit's write may still be pending
     path = resolve_scoring_path(ui.filename) if ui.filename else None
     return describe(read_meta(path) if path else {})
 

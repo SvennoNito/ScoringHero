@@ -14,5 +14,6 @@ def score_stage(value, ui):
         else:
             scoring.set(ui.this_epoch, value, HUMAN, None, channels)
 
-    ui.edit_scoring(edit)
-    ui.navigation.goto(ui.this_epoch + 1)  # advance unless on the last epoch
+    # advance=True: the next epoch is shown before the labels refresh, so the stage just
+    # written is never flashed (except on the last epoch, where the view stays).
+    ui.edit_scoring(edit, advance=True)

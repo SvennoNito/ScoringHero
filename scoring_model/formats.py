@@ -76,8 +76,11 @@ def write_scoringhero(scoring, path, events=(), meta=None):
     the app did not produce). The caller owns the shared stage-and-event file and must
     pass the events to keep, and builds the meta (scoring_model.provenance)."""
     data = [scoring.to_records(), list(events)] + ([meta] if meta else [])
+    # One write of one string: json.dump writes every token separately, which costs
+    # more than the encoding itself and is felt on every stage key.
+    text = json.dumps(data, indent=1)
     with open(path, "w") as file:
-        json.dump(data, file, indent=1)
+        file.write(text)
 
 
 # ---- Zurich VIS (.vis) -----------------------------------------------------------

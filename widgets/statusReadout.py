@@ -99,9 +99,13 @@ class StatusReadout:
             statusbar.addWidget(widget)
         statusbar.addPermanentWidget(self.state)
         statusbar.addPermanentWidget(self.file)
+        self._shown = None  # the state the labels already show
 
     def update(self, state):
         """Fill the readout from a `StatusBarState` (see utilities.epoch_status)."""
+        if state == self._shown:
+            return  # a stage edit and the repaint that follows it ask for the same state
+        self._shown = state
         # Every label gets the application font explicitly: the ones restyled by set_role
         # below otherwise end up in a different size than the untouched ones.
         for label in (self.stage, self.comparison, self.confidence, self.clock, self.state, self.file):

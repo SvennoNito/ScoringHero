@@ -200,7 +200,7 @@ Predictions are imported as a scoring you can review, correct and export.
 
 | Key | Action |
 |-----|--------|
-| `W`/`0` `1` `2` `3` `R`/`5` `I` | Score Wake / N1 / N2 / N3 / REM / Inconclusive |
+| `W`/`0` `1` `2` `3` `R`/`5` `I` | Score Wake / N1 / N2 / N3 / REM / Inconclusive, then move to the next epoch (the stage written is shown only on the last epoch, where the view stays) |
 | `Delete` / `Q` | Clear score / toggle uncertain |
 | `A`, `F1`–`F12` | Mark drawn region as event; hold + click relabels |
 | `Backspace` | Erase events in drawn selection |
