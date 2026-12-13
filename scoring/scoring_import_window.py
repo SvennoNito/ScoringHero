@@ -7,8 +7,8 @@ from eeg.datatypes import strip_scoring_suffix
 from scoring_model.event_records import (
     add_records, artefact_flag_records, events_from_records, sleeptrip_event_records,
 )
-from utilities.refresh_gui import _update_export_menu_state
-from utilities.view_offset import visible_span
+from utilities.display import update_export_menu_state
+from utilities.navigation import visible_span
 from scoring_model.events import N_SLOTS, Events
 from scoring_model.formats import FORMATS
 from widgets.resolveDialog import resolve_loaded
@@ -189,7 +189,7 @@ def scoring_import_window(ui, filetype):
         ui.events = Events(epolen, ui.numepo)
     ui.HypnogramWidget.draw_hypnogram(ui)
     ui.StatusReadout.update(ui)
-    _update_export_menu_state(ui)
+    update_export_menu_state(ui)
 
     if filetype == "sleeptrip":
         flags = loaded.artefact_flags

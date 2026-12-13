@@ -17,8 +17,8 @@ def get_active_analysis_data(ui):
 
 def toggle_show_overlay(ui, checked):
     ui.show_overlay = checked
-    from utilities.redraw_gui import redraw_gui
-    redraw_gui(ui)
+    from utilities.navigation import SETTINGS, paint
+    paint(ui, SETTINGS)
 
 
 def set_analysis_source(ui, source, checked):

@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import QMessageBox
 
-from .refresh_gui import refresh_gui
+from .navigation import paint
 
 
 def clear_all_stages(ui):
@@ -24,4 +24,4 @@ def clear_all_stages(ui):
     ui.scoring.set(range(len(ui.scoring)), None)
     ui.HypnogramWidget.update_hypnogram(ui)
     ui.save_scoring()
-    refresh_gui(ui)
+    paint(ui)

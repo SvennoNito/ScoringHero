@@ -1,6 +1,6 @@
 from signal_processing.sample_from_selection import sample_from_selection
 from signal_processing.channel_from_selection import channel_from_selection
-from utilities.view_offset import view_window
+from utilities.navigation import view_window
 
 def eeg_from_rectangle(ui, converted_corners, converted_shape):
 

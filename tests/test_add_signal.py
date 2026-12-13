@@ -295,6 +295,30 @@ def test_add_signal_event_only_batch_adds_events_without_changing_channels(tmp_p
     assert [1.0, 1.1] in ui.events.spans(2)
 
 
+def test_add_signal_artefact_events_mark_their_epochs_unclean_and_are_saved(tmp_path, loaded_ui, wait_loaded, monkeypatch):
+    """An Add goes through ui.edit_events: slot 0 (the artefact slot) marks the epochs
+    it covers as unclean in the Scoring, and the scoring file is written."""
+    ui = loaded_ui
+    # the batch's onsets are anchored to its first timestamp, so this lands in epoch 0
+    path = _write_physio_event(tmp_path, "artefacts", "trial_type", [[0.0, "bad"]])
+
+    monkeypatch.setattr(physio_dialog_module.PhysioEventAssignmentDialog, "exec", lambda self: True)
+    monkeypatch.setattr(physio_dialog_module.PhysioEventAssignmentDialog, "get_mapping",
+                        lambda self: {"bad": (0, "Artefact")})
+    saves = []
+    monkeypatch.setattr(type(ui), "save_scoring", lambda self: saves.append(1))
+
+    assert ui.scoring.clean(0)
+    errors = []
+    add_signal_wrapper_busy(ui, [path], errors.append)
+    wait_loaded(ui)
+
+    assert errors == []
+    assert [0.0, 0.1] in ui.events.spans(0)
+    assert not ui.scoring.clean(0)
+    assert saves
+
+
 def test_add_signal_malformed_sidecar_routes_to_on_error_instead_of_crashing(tmp_path, unloaded_ui):
     """Finding #1 regression: a present-but-unparseable sidecar makes
     classify_physio_file raise ValueError directly (no dialog involved), inside

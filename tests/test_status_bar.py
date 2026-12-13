@@ -6,7 +6,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLabel
 
 from scoring_model.scoring import HUMAN, Scoring
-from utilities.jump_to_epoch import jump_to_epoch
+from utilities.navigation import flush, goto, paint
 
 
 def _status_text(ui):
@@ -14,7 +14,9 @@ def _status_text(ui):
 
 
 def _jump(ui, epoch):
-    jump_to_epoch(epoch + 1, ui)
+    goto(ui, epoch)
+    paint(ui)
+    flush(ui)  # navigation coalesces the repaint to the next event-loop drain
 
 
 @pytest.fixture
@@ -86,6 +88,7 @@ def _enter_epoch_number(ui, digits):
     ui.EpochCounter.spin.lineEdit().selectAll()
     QTest.keyClicks(ui.EpochCounter.spin.lineEdit(), digits)
     QTest.keyClick(ui.EpochCounter.spin, Qt.Key_Return)
+    flush(ui)
 
 
 def test_clicking_the_epoch_counter_lets_you_type_an_epoch_number_to_jump(ui):

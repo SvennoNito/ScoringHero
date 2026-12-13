@@ -160,7 +160,7 @@ class SignalWidget(QWidget):
         """Draw the epoch with the current configuration: everything that can change
         without changing the set of items (data, colours, positions, axis ranges) is
         set in place; items are only created or dropped when their number changes.
-        `offset_s` scrolls the displayed window away from the epoch (see view_offset)."""
+        `offset_s` scrolls the displayed window away from the epoch (see utilities.navigation)."""
         # Indices of visible channels
         index_visible_chans = [
             counter for counter, info in enumerate(config[1]) if info["Display_on_screen"]

@@ -1,6 +1,6 @@
 from scoring_model.scoring import HUMAN
 
-from .view_offset import snap
+from .navigation import snap
 
 
 def score_not_sure(ui):

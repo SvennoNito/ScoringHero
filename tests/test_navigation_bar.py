@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QToolBar
 
 from scoring_model.events import N_SLOTS
 from scoring_model.scoring import HUMAN, Scoring
+from utilities.navigation import goto
 
 NAMES = [
     "Next unscored", "Next uncertain", "Next stage transition",
@@ -65,7 +66,7 @@ def scored(loaded_ui, monkeypatch):
     ui.scoring_comparison.set(5, "N3")
     ui.scoring_comparison.set(7, "REM")
     ui.tool_nextdisagreement.setEnabled(True)
-    ui.this_epoch = 0
+    goto(ui, 0)
     monkeypatch.setattr(ui, "save_scoring", lambda: None)
     return ui
 

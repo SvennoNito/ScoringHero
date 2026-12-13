@@ -335,7 +335,7 @@ class TFWidget(QWidget):
                   time_unit="Seconds", epoch_length=30, tf_channel_idx=0, channel_label="",
                   power_limits=None, show_ridge=False, recording_start_time="00:00", tf_cache=None,
                   offset_s=0.0):
-        """Update the TF panel for the displayed epoch (called from redraw_gui / refresh_gui)."""
+        """Update the TF panel for the displayed epoch (called from utilities.display)."""
         self._render(eeg_data, times_and_indices, this_epoch, srate, freqs,
                      norm_median, norm_iqr, norm_rms, norm_median_linear, display_mode, freq_scale, freq_limits,
                      time_unit, epoch_length, tf_channel_idx, channel_label, power_limits, show_ridge,

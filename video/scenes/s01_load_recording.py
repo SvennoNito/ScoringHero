@@ -1,7 +1,7 @@
 """Scene 1: the window starts empty; load the example recording through File > Load signal."""
 
 from make_video import assert_empty_start
-from utilities.redraw_gui import redraw_gui
+from utilities.navigation import SETTINGS, flush, paint
 
 LINE_WIDTH = 1.0  # px; the app default is 1.5, too heavy at 1080p
 
@@ -15,7 +15,8 @@ def run(ctx):
     ctx.wait_idle()
     for channel in ctx.ui.config[1]:
         channel["Line_width"] = LINE_WIDTH
-    redraw_gui(ctx.ui)
+    paint(ctx.ui, SETTINGS)
+    flush(ctx.ui)
     ctx.caption(None)
 
 

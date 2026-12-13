@@ -7,6 +7,7 @@ import pytest
 from PySide6.QtGui import QImage
 
 import screenshot.screenshot_dialog as dialog_module
+from utilities.navigation import goto
 
 DPI_TOLERANCE = 1  # dots per meter round to an integer, so DPI read back is off by a fraction
 
@@ -100,13 +101,13 @@ def test_image_shows_the_window_not_blank(loaded_ui, monkeypatch, tmp_path):
 
 def test_suggested_name_is_recording_window_and_padded_epoch(loaded_ui, monkeypatch, tmp_path):
     ui = loaded_ui
-    ui.this_epoch = 6  # displayed as epoch 7
+    goto(ui, 6)  # displayed as epoch 7
     choices = _take(ui, monkeypatch, tmp_path / "x.png")
     start, filter_ = choices.offered[0]
     assert os.path.basename(start) == "example_data_window_epoch007.png"
     assert filter_.startswith("PNG (*.png);;JPEG (*.jpg)")
 
-    ui.this_epoch = 233
+    goto(ui, 233)
     choices = _take(ui, monkeypatch, tmp_path / "x.png")
     assert os.path.basename(choices.offered[0][0]) == "example_data_window_epoch234.png"
 
@@ -287,7 +288,7 @@ def test_panel_options_dialog_disables_the_bars_checkbox(loaded_ui, monkeypatch)
 
 def test_panel_suggested_name_has_panel_and_padded_epoch(loaded_ui, monkeypatch, tmp_path):
     ui = loaded_ui
-    ui.this_epoch = 6
+    goto(ui, 6)
     choices = _take_panel(ui, monkeypatch, "Rectangle power", tmp_path / "x.png")
     assert os.path.basename(choices.offered[0][0]) == "example_data_rectangle_power_epoch007.png"
     choices = _take_panel(ui, monkeypatch, "Time-frequency", tmp_path / "x.png")

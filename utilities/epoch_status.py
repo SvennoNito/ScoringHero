@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 
 from .clock_time_format import format_clock_time_hms, parse_start_time
-from .view_offset import view_epoch
+from .navigation import view_epoch
 
 MAX_NAME_LENGTH = 20
 

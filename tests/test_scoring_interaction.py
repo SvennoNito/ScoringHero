@@ -4,13 +4,10 @@
 import pytest
 
 from scoring_model.scoring import HUMAN, Scoring, disagreements
-from utilities.epoch_disagreement import next_disagreement_epoch
-from utilities.epoch_human import next_human_epoch
-from utilities.epoch_transition import stage_transition
-from utilities.epoch_uncertain import next_uncertain_stage
-from utilities.epoch_unscored import next_unscored_epoch
+from utilities.jumps import jump
 from utilities.score_not_sure import score_not_sure
 from utilities.score_stage import score_stage
+from utilities.navigation import goto
 
 
 @pytest.fixture
@@ -23,7 +20,7 @@ def ui(loaded_ui, monkeypatch):
 
 
 def test_score_stage_sets_human_stage_and_displayed_channels_and_advances(ui):
-    ui.this_epoch = 3
+    goto(ui, 3)
     score_stage("N2", ui)
     shown = [c["Channel_name"] for c in ui.config[1] if c["Display_on_screen"] == 1]
     assert ui.scoring.stage(3) == "N2"
@@ -34,9 +31,9 @@ def test_score_stage_sets_human_stage_and_displayed_channels_and_advances(ui):
 
 
 def test_clearing_stage_clears_source_and_channels(ui):
-    ui.this_epoch = 0
+    goto(ui, 0)
     score_stage("REM", ui)
-    ui.this_epoch = 0
+    goto(ui, 0)
     score_stage(None, ui)
     assert ui.scoring.stage(0) is None
     assert ui.scoring.source(0) is None
@@ -44,9 +41,9 @@ def test_clearing_stage_clears_source_and_channels(ui):
 
 
 def test_not_sure_toggles_confidence_and_keeps_stage(ui):
-    ui.this_epoch = 2
+    goto(ui, 2)
     score_stage("N3", ui)
-    ui.this_epoch = 2
+    goto(ui, 2)
     score_not_sure(ui)
     assert ui.scoring.confidence(2) == 0
     assert ui.scoring.stage(2) == "N3"
@@ -63,35 +60,35 @@ def test_jumps_find_next_and_wrap(ui):
     ui.scoring.set(2, "N2", "GSSC", 0.1)
     ui.scoring.set(7, None)
 
-    ui.this_epoch = 0
-    next_unscored_epoch(ui)
+    goto(ui, 0)
+    jump(ui, "unscored")
     assert ui.this_epoch == 7
-    next_unscored_epoch(ui)  # single match found again from itself
+    jump(ui, "unscored")  # single match found again from itself
     assert ui.this_epoch == 7
 
-    ui.this_epoch = 3
-    next_uncertain_stage(ui)  # wraps to 2
+    goto(ui, 3)
+    jump(ui, "uncertain")  # wraps to 2
     assert ui.this_epoch == 2
 
-    ui.this_epoch = 6
-    next_human_epoch(ui)  # wraps to 5
+    goto(ui, 6)
+    jump(ui, "human")  # wraps to 5
     assert ui.this_epoch == 5
 
-    ui.this_epoch = 6
-    stage_transition(ui)  # epoch 6 is N2; epoch 7 unscored
+    goto(ui, 6)
+    jump(ui, "transition")  # epoch 6 is N2; epoch 7 unscored
     assert ui.this_epoch == 7
-    ui.this_epoch = 4
-    stage_transition(ui)
+    goto(ui, 4)
+    jump(ui, "transition")
     assert ui.this_epoch == 5
 
 
 def test_jump_without_match_stays(ui):
     ui.scoring.set(range(ui.numepo), "N2", "GSSC", 0.9, [])
-    ui.this_epoch = 4
-    next_unscored_epoch(ui)
-    next_uncertain_stage(ui)
-    next_human_epoch(ui)
-    stage_transition(ui)
+    goto(ui, 4)
+    jump(ui, "unscored")
+    jump(ui, "uncertain")
+    jump(ui, "human")
+    jump(ui, "transition")
     assert ui.this_epoch == 4
 
 
@@ -103,16 +100,16 @@ def test_disagreement_follows_edits_of_primary(ui):
     ui.scoring_comparison.set([3, 8], "REM", "x")
     ui.comparison_name = "other"
 
-    ui.this_epoch = 0
-    next_disagreement_epoch(ui)
+    goto(ui, 0)
+    jump(ui, "disagreement")
     assert ui.this_epoch == 3
-    ui.this_epoch = 3
+    goto(ui, 3)
     score_stage("REM", ui)  # resolves epoch 3
     assert disagreements(ui.scoring, ui.scoring_comparison) == [8]
-    ui.this_epoch = 3
-    next_disagreement_epoch(ui)
+    goto(ui, 3)
+    jump(ui, "disagreement")
     assert ui.this_epoch == 8
-    next_disagreement_epoch(ui)  # wraps to itself, the only one
+    jump(ui, "disagreement")  # wraps to itself, the only one
     assert ui.this_epoch == 8
 
 
@@ -124,7 +121,7 @@ def test_hypnogram_overlay_follows_primary_edits(ui):
     ui.scoring_comparison.set([3, 8], "REM", "x")
     ui.HypnogramWidget.draw_hypnogram(ui)
     assert len(ui.HypnogramWidget.comparison_items) == 1
-    ui.this_epoch = 3
+    goto(ui, 3)
     score_stage("REM", ui)
     score_stage("REM", ui)  # epoch 4 now disagrees nowhere new; overlay keeps epoch 8 only
     item = ui.HypnogramWidget.comparison_items[0]
@@ -138,7 +135,7 @@ def test_comparison_stats_reflect_current_primary(ui, monkeypatch):
     ui.scoring_comparison = Scoring(n, ui.scoring.epoch_length_s)
     ui.scoring_comparison.set(range(n), "N2", "x", None, [])
     ui.scoring_comparison.set([3, 8], "REM", "x")
-    ui.this_epoch = 3
+    goto(ui, 3)
     score_stage("REM", ui)
 
     from scoring import comparison_stats_window as mod

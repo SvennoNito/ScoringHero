@@ -15,7 +15,7 @@ except ImportError:
 from widgets import GsscWindow
 from .autoscore_results import apply_gssc
 from .staging_dialogs import ask_staging_options
-from utilities.refresh_gui import refresh_gui
+from utilities.navigation import paint
 
 
 def open_gssc_window(ui):
@@ -128,7 +128,7 @@ if _GSSC_AVAILABLE:
 
             ui.save_scoring()
             ui.HypnogramWidget.draw_hypnogram(ui)
-            refresh_gui(ui)
+            paint(ui)
 
             QTimer.singleShot(1500, progress.close)
 

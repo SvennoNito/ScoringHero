@@ -8,28 +8,27 @@ from scoring_model.clean_sync import sync_clean
 from scoring_model.formats import load_scoringhero
 from scoring_model.scoring import Scoring
 from widgets.resolveDialog import resolve_loaded
-from scoring_model.event_records import events_from_records
+from scoring_model.event_records import add_records, events_from_records
 from .datatypes import DATATYPES, resolve_scoring_path
 from .load_physio import (
     LengthMismatch,
     add_physio_batch_with_resolutions,
-    classify_physio_file,
-    default_signal_overrides,
     load_physio_batch_with_resolutions,
 )
-from .physio_event_assignment_dialog import assign_physio_events
+from .physio_event_assignment_dialog import ask_physio_event_records
 from .physio_length_mismatch_dialog import PhysioLengthMismatchDialog
 from .physio_signal_or_event_dialog import PhysioSignalOrEventDialog
 from .physio_signal_details_dialog import PhysioSignalDetailsDialog
 from .number_of_epochs import number_of_epochs
+from . import physio_intake
 from signal_processing.times_vector import times_vector
 from utilities.apply_tf_visibility import apply_tf_visibility
 from utilities.channel_index import rebuild_channel_index
 from utilities.enable_recording_ui import enable_recording_ui
-from utilities.refresh_gui import _update_export_menu_state
+from utilities.display import update_export_menu_state
 from utilities.busy_indicator import run_busy
 from utilities.overlay_state import drop_overlay_signal
-from utilities.view_offset import reset as reset_view_offset
+from utilities.navigation import reset as reset_navigation
 from .displayed_signal import settings_changed
 
 
@@ -52,9 +51,8 @@ def _repair_stored_sampling_rate(ui, srate):
 
 
 def _reset_for_new_recording(ui):
-    ui.this_epoch = 0
     ui.slope = None  # belongs to the previous recording until the spectrogram is there
-    reset_view_offset(ui)
+    reset_navigation(ui)  # first epoch, no scrolling
     ui.SessionClock.restart()  # the session clock counts the time spent on this recording
     clear_comparison(ui)  # a comparison scoring belongs to the previous recording
 
@@ -97,28 +95,21 @@ def _resolve_physio_filenames(filenames):
     spawned: the dialogs it shows can't run anywhere else.
     """
     resolutions = {}
-    for f in filenames:
-        if classify_physio_file(f) != "unknown":
-            continue
-
-        choice_dialog = PhysioSignalOrEventDialog(os.path.basename(f))
+    for question in physio_intake.questions(filenames):
+        choice_dialog = PhysioSignalOrEventDialog(question.name)
         if not choice_dialog.exec():
             return None
 
         if choice_dialog.get_choice() == "event":
-            resolutions[f] = ("event",)
+            resolutions[question.path] = physio_intake.EVENT
             continue
 
-        _, default_names = default_signal_overrides(f)
-        details_dialog = PhysioSignalDetailsDialog(os.path.basename(f), default_names)
+        details_dialog = PhysioSignalDetailsDialog(question.name, question.default_names)
         if not details_dialog.exec():
             return None
-        srate = details_dialog.get_sampling_rate()
-        if srate is None or srate <= 0:
-            raise ValueError(
-                f"'{os.path.basename(f)}': enter a valid positive sampling rate."
-            )
-        resolutions[f] = ("signal", srate, details_dialog.get_channel_names())
+        resolutions[question.path] = physio_intake.signal(
+            question.name, details_dialog.get_sampling_rate(), details_dialog.get_channel_names()
+        )
 
     return resolutions
 
@@ -225,13 +216,16 @@ def _show_loaded(ui, loaded):
         events = loaded.events
     ui.scoring = scoring if scoring is not None else Scoring(n_epochs, epoch_length_s)
     ui.events = events_from_records(events, epoch_length_s, n_epochs)
-    assign_physio_events(ui, ui._physio_event_values, epoch_length_s)
+    add_records(ui.events, ask_physio_event_records(ui._physio_event_values, epoch_length_s))
+    # Artefact-slot (slot 0) events mark their epochs unclean; the scoring just built
+    # knows nothing about them yet.
+    sync_clean(ui.scoring, set(), ui.events.artefact_epochs())
     ui.EpochCounter.set_total(ui.numepo)
 
     def shown():
-        reset_view_offset(ui)  # the slider scale follows the recording's epoch length
+        reset_navigation(ui)  # the slider scale follows the recording's epoch length
         apply_tf_visibility(ui)
-        _update_export_menu_state(ui)
+        update_export_menu_state(ui)
         enable_recording_ui(ui)
 
     settings_changed(ui, shown)
@@ -271,27 +265,13 @@ def _resolve_length_mismatch(ui, mismatch):
     #114). Returns (result, extend_requested) in the shape _show_added expects from a
     resolved add_physio_batch_with_resolutions call, or None if the dialog was
     cancelled (the caller aborts the whole Add, nothing changes)."""
-    epoch_length_s = ui.config[0]["Epoch_length_s"]
-    existing_epochs = number_of_epochs(mismatch.existing_length, mismatch.target_srate, epoch_length_s)
-    new_epochs = number_of_epochs(mismatch.new_length, mismatch.target_srate, epoch_length_s)
-
+    existing_epochs, new_epochs = physio_intake.mismatch_epochs(
+        mismatch, ui.config[0]["Epoch_length_s"]
+    )
     dialog = PhysioLengthMismatchDialog(existing_epochs, new_epochs)
     if not dialog.exec():
         return None
-
-    if dialog.get_choice() == "truncate":
-        new_data = mismatch.new_data[:, : mismatch.existing_length]
-        combined = np.vstack([mismatch.resampled_existing, new_data])
-        extend_requested = False
-    else:
-        pad = mismatch.new_length - mismatch.existing_length
-        padded_existing = np.pad(mismatch.resampled_existing, ((0, 0), (0, pad)), mode="constant")
-        combined = np.vstack([padded_existing, mismatch.new_data])
-        extend_requested = True
-
-    result = (combined, mismatch.target_srate, mismatch.new_channel_names, mismatch.new_units,
-              mismatch.event_values)
-    return result, extend_requested
+    return physio_intake.resolve_mismatch(mismatch, dialog.get_choice())
 
 
 def _show_added(ui, result):
@@ -336,10 +316,13 @@ def _show_added(ui, result):
             sync_clean(ui.scoring, set(), ui.events.artefact_epochs())
             clear_comparison(ui)
 
-    assign_physio_events(ui, event_values, epoch_length_s)
-    # settings_changed's redraw is lean (redraw_gui, no hypnogram) when the batch
-    # touched no channels (an Event-only Add): redraw the hypnogram's events
-    # unconditionally so newly added events show up without requiring a channel
-    # change to force the spectrogram/hypnogram redraw.
+    # Through edit_events: an Add is an edit, so the Scoring clean flags follow the
+    # artefact slot and the scoring file is written.
+    records = ask_physio_event_records(event_values, epoch_length_s)
+    if records:
+        ui.edit_events(lambda events: add_records(events, records))
+    # settings_changed's repaint leaves the hypnogram alone when the batch touched no
+    # channels (an Event-only Add): redraw the hypnogram's events unconditionally so
+    # newly added events show up without a channel change forcing it.
     ui.HypnogramWidget.update_events(ui)
     settings_changed(ui, lambda: apply_tf_visibility(ui))

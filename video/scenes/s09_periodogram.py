@@ -12,7 +12,7 @@ plotted row the rectangle's vertical midpoint is closest to (channel_from_select
 each visible channel's Vertical_shift / Distance_between_channels_muV anchor), extracts that
 channel's samples under the rectangle, computes a Welch periodogram, and calls
 ui.RectanglePower.update_powerline(freqs, power, channel_name). That channel only changes again
-on the next redraw/navigation (refresh_gui/redraw_gui), which falls back to
+on the next repaint or navigation (utilities.display), which falls back to
 ui.config[0]["Periodogram_channel"] (the Configuration > Periodogram combo) via
 compute_epoch_periodogram -- a separate, config-driven code path used for epoch navigation,
 not for the rectangle-drag selection this scene exercises.

@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog
 
 from event_detection.run_detector import DetectorUnavailable, run_detector
-from utilities.refresh_gui import refresh_gui
+from utilities.navigation import paint
 
 
 def run_event_detector(ui, spec, settings):
@@ -35,7 +35,7 @@ def run_event_detector(ui, spec, settings):
         progress.setLabelText(f"Done — {len(events_sec)} {spec.noun}(s) detected.")
         QApplication.processEvents()
 
-        refresh_gui(ui)
+        paint(ui)
 
         QTimer.singleShot(1500, progress.close)
         return True

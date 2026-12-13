@@ -8,6 +8,7 @@ from signal_processing.compute_epoch_periodogram import compute_epoch_periodogra
 from signal_processing.times_vector import times_vector
 from signal_processing.freqs_of_interest import freqs_of_interest
 from utilities.apply_tf_visibility import apply_tf_visibility
+from utilities.navigation import reset as reset_navigation
 
 
 def apply_changes(config_parameter_name, ui, channels_changed=False):
@@ -35,7 +36,7 @@ def apply_changes(config_parameter_name, ui, channels_changed=False):
         or ("Extension_epoch_s" in config_parameter_name)
     ):
         times_vector(ui)
-        ui.this_epoch = 0
+        reset_navigation(ui)  # the epoch grid changed: back to the first epoch
 
     # Fast-path for colorbar limit changes: no Morlet recompute, no reslice
     if config_parameter_name == ["Wavelet_power_limits"] and not channels_changed:

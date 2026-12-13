@@ -3,8 +3,8 @@ slot). Seam: `ui.SignalWidget.event_boxes`, the pyqtgraph region items drawn for
 displayed epoch's events."""
 
 from scoring_model.events import N_SLOTS
-from utilities.view_offset import visible_span
-from utilities.refresh_gui import refresh_gui
+from utilities.navigation import visible_span
+from utilities.navigation import SETTINGS, flush, goto, paint
 
 
 def _clear_all_events(ui):
@@ -13,8 +13,9 @@ def _clear_all_events(ui):
 
 
 def _goto(ui, epoch):
-    ui.this_epoch = epoch
-    refresh_gui(ui)
+    goto(ui, epoch)
+    paint(ui)
+    flush(ui)
 
 
 def _visible_regions(ui):
@@ -31,7 +32,7 @@ def _visible_regions(ui):
 
 def _expected_regions(ui):
     """Events overlapping the displayed window, which includes the display extension on
-    both sides (see utilities.view_offset.visible_span)."""
+    both sides (see utilities.navigation.visible_span)."""
     return sorted(
         (ui.events.colour(slot), (float(start), float(end)))
         for slot, start, end in ui.events.events_in_range(*visible_span(ui))
@@ -88,17 +89,16 @@ def test_navigating_back_and_forth_updates_regions_without_leftovers(loaded_ui):
     assert _visible_regions(ui) == _expected_regions(ui)
 
 
-def test_redraw_gui_keeps_regions_visible(loaded_ui):
-    """redraw_gui's draw_signal clears and rebuilds the signal panel's items (unlike
+def test_a_settings_repaint_keeps_regions_visible(loaded_ui):
+    """A SETTINGS repaint's draw_signal clears and rebuilds the signal panel's items (unlike
     plain navigation's update_signal): a previously-created, reused event box must not
     be silently left detached from the scene when that happens."""
-    from utilities.redraw_gui import redraw_gui
-
     ui = loaded_ui
     _clear_all_events(ui)
     ui.edit_events(lambda events: events.add(3, [(5, 10)]))
     _goto(ui, 0)
     assert _visible_regions(ui) == _expected_regions(ui) == [((255, 255, 102, 100), (5.0, 10.0))]
 
-    redraw_gui(ui)
+    paint(ui, SETTINGS)
+    flush(ui)
     assert _visible_regions(ui) == _expected_regions(ui)

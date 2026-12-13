@@ -37,7 +37,7 @@ from signal_processing.spectogram_to_ui import spectogram_to_ui
 from utilities.busy_indicator import run_busy
 from utilities.channel_index import rebuild_channel_index
 from utilities.overlay_state import get_active_analysis_data
-from utilities.redraw_gui import redraw_gui, redraw_parts
+from utilities.navigation import SETTINGS, paint
 
 # Analysis parts in dependency order: the wavelet normalisation reuses the spectrogram when both show the same channel
 PARTS = ("spectrogram", "wavelet_normalisation", "epoch_periodograms", "wavelet_cache")
@@ -367,7 +367,7 @@ def settings_changed(ui, callback=None):
     )
 
     def done(_=None):
-        redraw_parts(ui, set(p.restore) | set(p.compute))
+        paint(ui, SETTINGS, set(p.restore) | set(p.compute))
         save_configuration(ui)
         if callback is not None:
             callback()
@@ -388,7 +388,7 @@ def channel_renamed(ui, old_name, new_name):
     if store is not None:
         store.state = renamed(store.state, old_name, new_name)
     rebuild_channel_index(ui)
-    redraw_gui(ui)
+    paint(ui, SETTINGS)
     freqs, power, channel_name = compute_epoch_periodogram(ui, ui.this_epoch)
     ui.RectanglePower.update_powerline(freqs, power, channel_name)
     save_configuration(ui)

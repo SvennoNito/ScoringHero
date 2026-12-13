@@ -3,7 +3,7 @@
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from utilities.redraw_gui import redraw_gui
+from utilities.navigation import SETTINGS, flush, paint
 
 LONG_NAME = "Left_frontal_electrode_" * 5 + "-A2"
 
@@ -33,7 +33,8 @@ def test_long_signal_channel_name_is_elided_in_the_middle_with_full_name_tooltip
     _show_wide(ui)
     first_shown = next(c for c in ui.config[1] if c["Display_on_screen"])
     first_shown["Channel_name"] = LONG_NAME
-    redraw_gui(ui)
+    paint(ui, SETTINGS)
+    flush(ui)
 
     pill = ui.SignalWidget.written_channel_labels[0]
     assert "…" in pill.text()
@@ -56,7 +57,7 @@ def test_analysis_panels_use_the_same_pill(loaded_ui, panel, view, set_name):
     else:
         from utilities.tf_config_helper import call_tf_widget
 
-        call_tf_widget(ui)
+        call_tf_widget(ui, ui.this_epoch, 0.0)
 
     assert "…" in pill.text() and pill.text().endswith("-A2")
     assert pill.boundingRect().width() <= _limit(view(ui))

@@ -16,8 +16,7 @@ from importlib.metadata import version as _pkg_version
 
 from utilities.welcome_banner import print_welcome_banner
 from ui.setup_ui import setup_ui
-from utilities.next_epoch import next_epoch
-from utilities.prev_epoch import prev_epoch
+from utilities.navigation import Navigation, arrow_key, visible_span
 from eeg.load_wrapper import load_wrapper
 from eeg.datatypes import scoring_path
 from widgets import *
@@ -29,9 +28,7 @@ from style.appstyler import appstyler
 from style.apply_app_theme import apply_app_theme
 from style.theme import app_icon_path
 from PySide6.QtGui import QIcon
-from utilities.view_offset import nudge, snap, visible_span
 
-SCROLL_STEP_S = 1.0  # [Shift] + arrow key scrolls the signal panel by this much
 
 _EVENT_KEY_MAP = {
     Qt.Key_A: 0,
@@ -65,20 +62,19 @@ class GlobalKeyFilter(QObject):
     def eventFilter(self, obj, event):
         event_type = event.type()
 
-        if event_type == QEvent.Type.KeyPress and not event.isAutoRepeat():
+        if event_type == QEvent.Type.KeyPress:
             key = event.key()
             focused = QApplication.focusWidget()
             in_text = isinstance(focused, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox))
 
-            if not in_text:
-                if key in (Qt.Key_Right, Qt.Key_Left):
-                    direction = 1 if key == Qt.Key_Right else -1
-                    if event.modifiers() & Qt.ShiftModifier:
-                        nudge(self._ui, direction * SCROLL_STEP_S)
-                    elif not snap(self._ui):
-                        # A scrolled view snaps back onto the epoch grid first
-                        (next_epoch if direction > 0 else prev_epoch)(self._ui)
-                    return True
+            # Arrow keys also act on auto-repeat: a held key navigates, the repaints
+            # coalesce. Everything else wants one press, not a stream of them.
+            if not in_text and key in (Qt.Key_Right, Qt.Key_Left):
+                arrow_key(self._ui, 1 if key == Qt.Key_Right else -1,
+                          bool(event.modifiers() & Qt.ShiftModifier))
+                return True
+
+            if not in_text and not event.isAutoRepeat():
                 if key == Qt.Key_Backspace:
                     erase_events_in_rectangles(self._ui)
                     return True
@@ -144,7 +140,7 @@ class Ui_MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.devmode = 0
-        self.this_epoch = 0
+        self.navigation = Navigation(self)
         self.held_event_key = None
         self.relabeled_event = False
         self.scoring = None
@@ -178,6 +174,11 @@ class Ui_MainWindow(QMainWindow):
             self.app_path = os.path.dirname(os.path.abspath(__file__))
             self.default_data_path = os.path.join(self.app_path, "example_data")
 
+    @property
+    def this_epoch(self):
+        """The displayed epoch. Read-only: utilities.navigation is its only writer."""
+        return self.navigation.epoch
+
     def edit_events(self, edit):
         """The GUI step after every event edit. `edit` is called with Events and does the
         edit; then the Scoring clean flags follow slot 0 if it changed, the event boxes and
@@ -205,12 +206,6 @@ class Ui_MainWindow(QMainWindow):
             QMessageBox.critical(self, "Error", error_message)
         self.StatusReadout.update(self)
 
-    def keyPressEvent(self, event):
-        # print(event.key())
-        if event.key() == Qt.Key_Right:
-            next_epoch(self)
-        if event.key() == Qt.Key_Left:
-            prev_epoch(self)
 
 
 if __name__ == "__main__":

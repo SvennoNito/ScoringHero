@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 
 from .navigation_bar import setup_navigation_bar
 from style.icons import icon
-from utilities.jump_to_epoch import jump_to_epoch
+from utilities.navigation import goto
 from widgets import *
 from utilities.score_stage import score_stage
 from utilities.clear_all_stages import clear_all_stages
@@ -46,7 +46,7 @@ from paint_event.rectangle_events import event_hotkey, erase_events_in_rectangle
 from scoring_model.events import N_SLOTS
 from export.export_sleep_report import export_sleep_report
 from eeg.import_brainvision_markers import import_brainvision_markers
-from utilities.view_offset import rebase, set_offset, offset
+from utilities.navigation import rebase, scroll, offset
 from utilities.wheel_scaling import install_wheel_scaling
 from functools import partial
 
@@ -84,7 +84,7 @@ def setup_ui(ui, MainWindow):
     ui.HypnogramSlider.slider.valueChanged.connect(
         lambda value, ui=ui: move_swa_slider(value, ui)
     )
-    ui.NavigationSlider.offsetChanged.connect(lambda seconds, ui=ui: set_offset(ui, seconds))
+    ui.NavigationSlider.offsetChanged.connect(lambda seconds, ui=ui: scroll(ui, seconds))
     ui.NavigationSlider.released.connect(lambda ui=ui: _recentre_navigation_slider(ui))
     ui.PaintEventWidget.changesMade.connect(lambda ui=ui: paint_event_handler(ui))
     install_wheel_scaling(ui)
@@ -113,7 +113,7 @@ def setup_ui(ui, MainWindow):
         save_configuration(ui)
 
     ui.StatusReadout.stage_badge.positionChosen.connect(save_badge_position)
-    ui.EpochCounter.epochChosen.connect(lambda number, ui=ui: jump_to_epoch(number, ui))
+    ui.EpochCounter.epochChosen.connect(lambda number, ui=ui: goto(ui, number - 1))
     ui.EpochCounter.editingDone.connect(ui.SignalWidget.axes.setFocus)
 
 
@@ -635,8 +635,7 @@ def setup_ui(ui, MainWindow):
     # *** Setup navigation bar ***
     setup_navigation_bar(ui, MainWindow)
 
-    # Makes GUI listen to key strokes
-    MainWindow.keyPressEvent = ui.keyPressEvent
+
 
 
 def _recentre_navigation_slider(ui):

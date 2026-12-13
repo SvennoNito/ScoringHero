@@ -81,15 +81,16 @@ class PhysioEventAssignmentDialog(QDialog):
         return mapping
 
 
-def assign_physio_events(ui, event_values, epoch_length_s):
-    """Run the slot-assignment dialog for a batch's parsed physio Event values and add
-    the chosen records to `ui.events`. No-op if there are no event values; adds nothing
-    if the user skips every row or cancels the dialog."""
+def ask_physio_event_records(event_values, epoch_length_s):
+    """Run the slot-assignment dialog for a batch's parsed physio Event values and
+    return the chosen event records. Empty when there are no event values, when the
+    user skips every row, or when the dialog is cancelled; the caller decides how the
+    records reach the recording's events."""
     if not event_values:
-        return
+        return []
     dialog = PhysioEventAssignmentDialog(event_values)
     if not dialog.exec():
-        return
+        return []
     mapping = dialog.get_mapping()
     records = []
     for entry in event_values:
@@ -98,4 +99,4 @@ def assign_physio_events(ui, event_values, epoch_length_s):
             continue
         slot, label = target
         records += physio_event_records(entry.onsets, slot, label, epoch_length_s)
-    add_records(ui.events, records)
+    return records

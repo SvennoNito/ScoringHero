@@ -3,7 +3,7 @@ here; Events and the main window's GUI step (`edit_events`) only see plain secon
 
 from .convert_to_seconds import convert_to_seconds
 from .order_by_time import order_by_time
-from utilities.view_offset import view_epoch, visible_span
+from utilities.navigation import view_epoch, visible_span
 
 
 def event_hotkey(slot, ui):

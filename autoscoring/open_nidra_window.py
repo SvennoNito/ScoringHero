@@ -21,7 +21,7 @@ from PySide6.QtCore import Qt, QTimer
 
 from scoring_model.events import ARTEFACT_SLOT
 from widgets import NidraWindow, NidraSummaryWindow
-from utilities.refresh_gui import refresh_gui
+from utilities.navigation import paint
 from .nidra_env import (
     MODELS,
     INSTALL_INSTRUCTIONS,
@@ -270,7 +270,7 @@ def _execute_nidra(ui, settings, model_path, mode, overwrite_stages, progress):
 
         ui.save_scoring()
         ui.HypnogramWidget.draw_hypnogram(ui)
-        refresh_gui(ui)
+        paint(ui)
 
         if settings["show_summary"]:
             handle = tempfile.NamedTemporaryFile(suffix=".png", delete=False)

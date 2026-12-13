@@ -1,6 +1,5 @@
 from scoring_model.scoring import HUMAN
-from .refresh_gui import refresh_gui
-from .view_offset import snap
+from .navigation import goto, paint, snap
 
 
 def score_stage(value, ui):
@@ -17,6 +16,6 @@ def score_stage(value, ui):
     ui.HypnogramWidget.update_hypnogram(ui)
 
     ui.save_scoring()
-    # Advance unless on the last epoch, but always refresh
-    ui.this_epoch = min(ui.this_epoch + 1, ui.numepo - 1)
-    refresh_gui(ui)
+    # Advance unless on the last epoch, but always repaint
+    goto(ui, ui.this_epoch + 1)
+    paint(ui)

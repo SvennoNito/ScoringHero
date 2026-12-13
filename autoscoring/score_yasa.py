@@ -2,7 +2,7 @@ from mne import create_info
 from mne.io import RawArray
 from yasa import SleepStaging
 from .autoscore_results import apply_yasa
-from utilities.refresh_gui import refresh_gui
+from utilities.navigation import paint
 
 
 def score_yasa(ui):
@@ -20,4 +20,4 @@ def score_yasa(ui):
 
     ui.save_scoring()
     ui.HypnogramWidget.draw_hypnogram(ui)
-    refresh_gui(ui)
+    paint(ui)
