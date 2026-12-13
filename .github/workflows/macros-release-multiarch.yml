@@ -9,10 +9,14 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
-        arch: [arm64, x86_64]  # Define architectures
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
 
     steps:
     - name: Checkout code
@@ -42,7 +46,7 @@ jobs:
         export VENV_PATH=${{ env.VENV_PATH }}
         export TARGET_ARCH=${{ matrix.arch }}
         export FINAL_FILE_NAME=${{ env.FINAL_FILE_NAME }}
-        arch -${{ matrix.arch }} ./release-mac.sh
+        ./release-mac.sh
 
     - name: Upload macOS binary to release
       uses: actions/upload-release-asset@v1
