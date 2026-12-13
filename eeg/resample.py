@@ -1,6 +1,5 @@
 from fractions import Fraction
 import numpy as np
-from scipy.signal import resample_poly
 
 
 def resample_to_rate(data, srate, target_srate):
@@ -9,6 +8,8 @@ def resample_to_rate(data, srate, target_srate):
     Output length is round(n * target_srate / srate). Returns data unchanged if the
     rates are equal.
     """
+    from scipy.signal import resample_poly
+
     if srate == target_srate:
         return data
     ratio = Fraction(target_srate).limit_denominator(1000) / Fraction(srate).limit_denominator(1000)

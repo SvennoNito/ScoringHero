@@ -9,7 +9,7 @@ EEG that is the difference between ~1.5 s and ~0.2 s while opening a recording.
 """
 
 import numpy as np
-from scipy.fft import rfft, rfftfreq
+
 
 
 def welch_psd(data, fs, nperseg, noverlap=None):
@@ -20,6 +20,8 @@ def welch_psd(data, fs, nperseg, noverlap=None):
     (half-overlap by default, as scipy does). Segments that do not fit completely are
     dropped, again as scipy does.
     """
+    from scipy.fft import rfft, rfftfreq
+
     nperseg = int(nperseg)
     if noverlap is None:
         noverlap = nperseg // 2

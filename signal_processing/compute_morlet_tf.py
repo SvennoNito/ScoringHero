@@ -1,5 +1,5 @@
 import numpy as np
-from scipy.fft import fft, ifft
+
 
 
 def compute_morlet_tf(signal, srate, freqs, n_cycles=None, L2normalize=False):
@@ -36,6 +36,8 @@ def compute_morlet_tf(signal, srate, freqs, n_cycles=None, L2normalize=False):
         Instantaneous power (squared magnitude of the analytic signal).
         Single precision: the result only feeds log-scaled display.
     """
+    from scipy.fft import fft, ifft
+
     freqs = np.asarray(freqs)
 
     if n_cycles is None:

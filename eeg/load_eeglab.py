@@ -1,8 +1,8 @@
-import h5py
-from scipy import io
 import numpy as np
 
 def load_eeglab(filename_prefix):
+    import h5py
+    from scipy import io
     # Check if the file is a MATLAB v7.3+ file (HDF5-based)
     try:
         with h5py.File(f'{filename_prefix}.mat', 'r') as loaded_file:

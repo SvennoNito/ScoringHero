@@ -2,8 +2,20 @@ import os
 import numpy as np
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
-from scipy.optimize import brentq
-from scipy.signal import cheby2, sosfilt, sosfilt_zi, sosfreqz
+# scipy costs ~1.5 s to import; load it on first filter use, not at startup.
+brentq = cheby2 = sosfilt = sosfilt_zi = sosfreqz = None
+
+
+def _load_scipy():
+    global brentq, cheby2, sosfilt, sosfilt_zi, sosfreqz
+    if sosfilt is not None:
+        return
+    from scipy.optimize import brentq as _brentq
+    from scipy.signal import cheby2 as _cheby2, sosfilt as _sosfilt
+    from scipy.signal import sosfilt_zi as _sosfilt_zi, sosfreqz as _sosfreqz
+
+    brentq, cheby2, sosfilt_zi, sosfreqz = _brentq, _cheby2, _sosfilt_zi, _sosfreqz
+    sosfilt = _sosfilt
 
 STOPBAND_DB = 60
 # Target zero-phase gain at the cutoff: -3 dB as seen on a sinusoid that goes
@@ -25,6 +37,7 @@ _TARGET_JOBS = 16
 
 def zero_phase_gain(sos, freqs, sampling_rate):
     """Amplitude gain of sosfiltfilt (forward-backward = squared magnitude) at freqs (Hz)."""
+    _load_scipy()
     _, h = sosfreqz(sos, worN=np.atleast_1d(np.asarray(freqs, dtype=float)), fs=sampling_rate)
     return np.abs(h) ** 2
 
@@ -53,6 +66,7 @@ def design_filter(kind, cutoff, order, sampling_rate):
     (<= 0 or >= Nyquist; for the notch the +/-1 Hz points must lie inside (0, Nyquist)).
     The returned array is shared (cached): do not modify it.
     """
+    _load_scipy()
     fs = sampling_rate
     nyquist = fs / 2.0
     order = int(order)
@@ -190,6 +204,7 @@ def apply_filter(eeg_data, sampling_rate, filter_settings):
     np.ndarray, shape (n_channels, n_samples)
         New array with filters applied; eeg_data is not modified.
     """
+    _load_scipy()
     # Build one combined SOS array per channel (None if no filter active)
     channel_sos = []
     for settings in filter_settings:

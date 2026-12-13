@@ -1,9 +1,16 @@
 @echo off
 set UV_PROJECT_ENVIRONMENT=.venv_gssc
 uv sync --python 3.13 --extra build-win --extra gssc --extra nidra
+
+rem Unpack the onefile payload once per build instead of on every launch: the
+rem cache dir carries a build stamp, so a new build never reuses old files.
+for /f %%i in ('powershell -NoProfile -Command "(Get-Date).ToString('yyyyMMddHHmm')"') do set SHBUILD=%%i
+
 uv run --python 3.13 python -m nuitka ^
     --onefile ^
     --assume-yes-for-downloads ^
+    --onefile-cache-mode=cached ^
+    --onefile-tempdir-spec={CACHE_DIR}/ScoringHero/%SHBUILD% ^
     --windows-icon-from-ico=icon.ico ^
     --enable-plugin=pyside6 ^
     --include-module=decorator ^

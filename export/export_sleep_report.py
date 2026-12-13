@@ -13,14 +13,29 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtCore import QUrl
-from reportlab.lib.pagesizes import letter
-from reportlab.lib.units import inch
-from reportlab.pdfgen import canvas
 import tempfile
-from PIL import Image
-import matplotlib.pyplot as plt
-from matplotlib.colors import LinearSegmentedColormap
 import io
+
+# Heavy plotting/PDF deps are imported on first report render, not at startup.
+letter = inch = canvas = Image = plt = LinearSegmentedColormap = None
+
+
+def _load_report_deps():
+    global letter, inch, canvas, Image, plt, LinearSegmentedColormap
+    if plt is not None:
+        return
+    from reportlab.lib.pagesizes import letter as _letter
+    from reportlab.lib.units import inch as _inch
+    from reportlab.pdfgen import canvas as _canvas
+    from PIL import Image as _Image
+    import matplotlib.pyplot as _plt
+    from matplotlib.colors import LinearSegmentedColormap as _LSC
+
+    letter, inch, canvas, Image, LinearSegmentedColormap = (
+        _letter, _inch, _canvas, _Image, _LSC,
+    )
+    plt = _plt
+
 
 
 class _ReportOptionsDialog(QDialog):
@@ -210,6 +225,7 @@ class _ReportOptionsDialog(QDialog):
 
     def _show_preview(self):
         try:
+            _load_report_deps()
             options = self.get_options()
             ui = self._ui
             hypnogram_img = _create_hypnogram(ui, options) if options["hypnogram"] else None
@@ -246,7 +262,7 @@ def update_export_menu_state(ui):
 
 def export_sleep_report(ui):
     """Export a sleep report as PDF with hypnogram, spectrogram, and statistics."""
-
+    _load_report_deps()
     if all(s is None for s in ui.scoring.stages()):
         QMessageBox.warning(ui, "No Scoring", "Please score some sleep stages first.")
         return

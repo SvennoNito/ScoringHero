@@ -2,7 +2,6 @@ from style.plot_style import soften_axes
 from style.roles import set_role
 from PySide6.QtWidgets import QLabel, QWidget
 from PySide6.QtCore import QEvent, Signal, Qt
-from scipy.signal import medfilt
 import pyqtgraph as pg
 import numpy as np
 from utilities.clock_time_format import parse_start_time, format_clock_time
@@ -256,6 +255,7 @@ class HypnogramWidget(QWidget):
         return copySWA        
 
     def median_filter(self, SWA, kernel):
+        from scipy.signal import medfilt
         kernel = self.make_even(kernel)
         SWA = medfilt(SWA, 101 - kernel)
         #SWA = -5 * SWA + 1

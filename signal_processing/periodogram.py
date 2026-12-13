@@ -6,7 +6,7 @@ periodogram channel the same way. That logic lives here so the two paths cannot 
 """
 
 import numpy as np
-from scipy.ndimage import uniform_filter1d
+
 
 from .min_max_scale import min_max_scale
 from .trim_power import trim_power
@@ -20,6 +20,8 @@ def periodogram_display(power, freqs, lower_limit, upper_limit, display_mode):
     ends min-max scaled, since the panel's y axis is unitless. Pure: `power` is not
     modified in place.
     """
+    from scipy.ndimage import uniform_filter1d
+
     power, freqs = trim_power(power, freqs, lower_limit, upper_limit)
 
     if display_mode == "1/f Removed":

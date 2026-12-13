@@ -9,12 +9,11 @@ filtered signal.
 """
 
 import numpy as np
-from scipy.signal import butter, filtfilt, hilbert
-from scipy.signal.windows import dpss
-from scipy.ndimage import uniform_filter1d
+
 
 
 def _bandpass(x, sfreq, low=0.3, high=35.0):
+    from scipy.signal import butter, filtfilt
     nyq = sfreq / 2.0
     b, a = butter(4, [low / nyq, min(high / nyq, 0.999)], btype="band")
     return filtfilt(b, a, x)
@@ -22,6 +21,7 @@ def _bandpass(x, sfreq, low=0.3, high=35.0):
 
 def _cma(x, window):
     """Central moving average via uniform_filter1d (O(N))."""
+    from scipy.ndimage import uniform_filter1d
     w = max(1, int(window))
     return uniform_filter1d(x.astype(float), size=w, mode="nearest")
 
@@ -35,6 +35,8 @@ def _next_pow2(n):
 
 def _compute_spectrogram(x, sfreq, L, delta_j, delta_f):
     """Multitaper spectrogram. Returns SG in dB (10*log10(power+1)), J, R."""
+    from scipy.signal.windows import dpss
+
     N = len(x)
     TW = (L * delta_f) / (2.0 * sfreq)
     K = max(1, int(2 * TW) - 1)
@@ -176,6 +178,7 @@ def detect_spindle(
 
     # 4. Sigma-band envelope for boundary detection
     x_sigma = _bandpass(x, sfreq, low=fmin, high=fmax)
+    from scipy.signal import hilbert
     envelope = np.abs(hilbert(x_sigma))
     env_smooth = _cma(envelope, Lsmth)
     env_backg = _cma(env_smooth, Lbackg)

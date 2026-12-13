@@ -10,9 +10,7 @@ Parameters that depend on sampling rate are scaled automatically.
 """
 
 import numpy as np
-from scipy.signal import butter, filtfilt
-from scipy.signal.windows import dpss
-from scipy.ndimage import uniform_filter1d
+
 
 
 # ---------------------------------------------------------------------------
@@ -20,6 +18,7 @@ from scipy.ndimage import uniform_filter1d
 # ---------------------------------------------------------------------------
 
 def _bandpass(x, sfreq, low=0.3, high=35.0):
+    from scipy.signal import butter, filtfilt
     nyq = sfreq / 2.0
     b, a = butter(4, [low / nyq, min(high / nyq, 0.999)], btype="band")
     return filtfilt(b, a, x)
@@ -27,6 +26,7 @@ def _bandpass(x, sfreq, low=0.3, high=35.0):
 
 def _cma(x, window):
     """Central moving average via uniform_filter1d (O(N))."""
+    from scipy.ndimage import uniform_filter1d
     w = max(1, int(window))
     return uniform_filter1d(x.astype(float), size=w, mode="nearest")
 
@@ -54,6 +54,8 @@ def _compute_spectrogram(x, sfreq, L, delta_j, delta_f):
     Returns SG (shape: [R//2+1, J]), J, R.
     SG values are in dB (10*log10(power + 1)).
     """
+    from scipy.signal.windows import dpss
+
     N = len(x)
     TW = (L * delta_f) / (2.0 * sfreq)
     K = max(1, int(2 * TW) - 1)
