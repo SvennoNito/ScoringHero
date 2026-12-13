@@ -7,8 +7,9 @@ from eeg.datatypes import strip_scoring_suffix
 from scoring_model.event_records import (
     add_records, artefact_flag_records, events_from_records, sleeptrip_event_records,
 )
-from utilities.display import update_export_menu_state
-from utilities.navigation import visible_span
+from export.export_sleep_report import update_export_menu_state
+from utilities.epoch_status import status_bar_state
+from utilities.hypnogram_data import hypnogram_data
 from scoring_model.events import N_SLOTS, Events
 from scoring_model.formats import FORMATS
 from widgets.resolveDialog import resolve_loaded
@@ -187,8 +188,8 @@ def scoring_import_window(ui, filetype):
         ui.events = events_from_records(loaded.events, epolen, ui.numepo)
     else:
         ui.events = Events(epolen, ui.numepo)
-    ui.HypnogramWidget.draw_hypnogram(ui)
-    ui.StatusReadout.update(ui)
+    ui.HypnogramWidget.draw_hypnogram(hypnogram_data(ui))
+    ui.StatusReadout.update(status_bar_state(ui))
     update_export_menu_state(ui)
 
     if filetype == "sleeptrip":
@@ -200,5 +201,5 @@ def scoring_import_window(ui, filetype):
                 records = artefact_flag_records(flags, slot, label, epolen)
                 ui.edit_events(lambda events: add_records(events, records))
                 return
-    ui.SignalWidget.draw_events(ui.events, visible_span(ui))
-    ui.HypnogramWidget.update_events(ui)
+    ui.SignalWidget.draw_events(ui.events, ui.navigation.visible_span())
+    ui.HypnogramWidget.update_events(hypnogram_data(ui))

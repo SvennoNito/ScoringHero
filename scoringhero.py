@@ -16,7 +16,9 @@ from importlib.metadata import version as _pkg_version
 
 from utilities.welcome_banner import print_welcome_banner
 from ui.setup_ui import setup_ui
-from utilities.navigation import Navigation, arrow_key, visible_span
+from utilities.navigation import Navigation
+from utilities.hypnogram_data import hypnogram_data
+from utilities.epoch_status import status_bar_state
 from eeg.load_wrapper import load_wrapper
 from eeg.datatypes import scoring_path
 from widgets import *
@@ -27,8 +29,8 @@ from scoring_model.events import Events
 from style.appstyler import appstyler
 from style.apply_app_theme import apply_app_theme
 from style.theme import app_icon_path
-from PySide6.QtGui import QIcon
 
+from PySide6.QtGui import QIcon
 
 _EVENT_KEY_MAP = {
     Qt.Key_A: 0,
@@ -62,6 +64,11 @@ class GlobalKeyFilter(QObject):
     def eventFilter(self, obj, event):
         event_type = event.type()
 
+        if event_type in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease) and event.key() == Qt.Key_Shift:
+            overlay = getattr(self._ui, "PaintEventWidget", None)
+            if overlay is not None:
+                overlay.show_pan_cursor(event_type == QEvent.Type.KeyPress)
+
         if event_type == QEvent.Type.KeyPress:
             key = event.key()
             focused = QApplication.focusWidget()
@@ -70,8 +77,7 @@ class GlobalKeyFilter(QObject):
             # Arrow keys also act on auto-repeat: a held key navigates, the repaints
             # coalesce. Everything else wants one press, not a stream of them.
             if not in_text and key in (Qt.Key_Right, Qt.Key_Left):
-                arrow_key(self._ui, 1 if key == Qt.Key_Right else -1,
-                          bool(event.modifiers() & Qt.ShiftModifier))
+                self._ui.navigation.arrow_key(1 if key == Qt.Key_Right else -1, bool(event.modifiers() & Qt.ShiftModifier))
                 return True
 
             if not in_text and not event.isAutoRepeat():
@@ -189,9 +195,24 @@ class Ui_MainWindow(QMainWindow):
         after = self.events.artefact_epochs()
         if after != before:
             sync_clean(self.scoring, before, after)
-        self.SignalWidget.draw_events(self.events, visible_span(self))
-        self.HypnogramWidget.update_events(self)
+        self.SignalWidget.draw_events(self.events, self.navigation.visible_span())
+        self.HypnogramWidget.update_events(hypnogram_data(self))
         self.save_scoring()
+        return result
+
+    def edit_scoring(self, edit):
+        """The GUI step after every stage edit: the one place that knows what follows one.
+        The view offset snaps back to zero first (a stage is written to the epoch the panel
+        shows), `edit` is called with the Scoring and does the edit, then the hypnogram and
+        the status bar follow, the scoring file is written and the panels are repainted.
+        Moving on to another epoch is the caller's business: it differs per action.
+        Returns what `edit` returns."""
+        self.navigation.snap()
+        result = edit(self.scoring)
+        self.HypnogramWidget.update_hypnogram(hypnogram_data(self))
+        self.save_scoring()
+        self.StatusReadout.update(status_bar_state(self))
+        self.navigation.paint()
         return result
 
     def save_scoring(self):
@@ -204,7 +225,7 @@ class Ui_MainWindow(QMainWindow):
             self.scoring_save_failed = True
             error_message = f"An error occurred while writing the scoring file in \n{path}: \n\n{str(e)} \n\nThis means that the latest change in the scoring file was not saved! Please 1) screenshot this errorbox and 2) go to the black command window that opened with this program and copy the last error messages. Please report this bug so that it can be fixed fast!"
             QMessageBox.critical(self, "Error", error_message)
-        self.StatusReadout.update(self)
+        self.StatusReadout.update(status_bar_state(self))
 
 
 

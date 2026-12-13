@@ -24,25 +24,98 @@ import numpy as np
 
 from cache.disk_cache import read_cache, write_cache
 from config.channel_settings import displayed_signal_inputs, rename_channel
+from config.default_config import default_configuration
 from config.write_configuration import save_configuration
 from filter.apply_filter import apply_filter
 from signal_processing.compute_epoch_periodogram import (
+    all_epoch_periodograms,
     compute_epoch_periodogram,
-    precompute_all_epoch_periodograms,
 )
-from signal_processing.compute_spectogram import compute_spectogram
 from signal_processing.compute_slope import compute_slope
+from signal_processing.compute_spectogram import compute_spectogram
+from signal_processing.compute_swa import compute_swa
 from signal_processing.freqs_of_interest import freqs_of_interest
-from signal_processing.spectogram_to_ui import spectogram_to_ui
 from utilities.busy_indicator import run_busy
 from utilities.channel_index import rebuild_channel_index
 from utilities.overlay_state import get_active_analysis_data
-from utilities.navigation import SETTINGS, paint
+from utilities.navigation import SETTINGS
 
-# Analysis parts in dependency order: the wavelet normalisation reuses the spectrogram when both show the same channel
-PARTS = ("spectrogram", "wavelet_normalisation", "epoch_periodograms", "wavelet_cache")
-# Parts whose recompute is instant (clearing a cache): no busy indicator, no full redraw
+# An analysis part is declared once, here:
+# name: its name in plans, states and caches; label: the busy indicator text while it
+# computes; channel: the general-settings key naming the channel it analyses; keys:
+# the other general-settings keys its result depends on; compute: a pure function
+# (rows, times, srate, settings) -> {ui attribute: value}, where rows is the analysed
+# (channels x samples) array and settings holds exactly the declared keys, with the
+# channel key resolved to a row index. A part therefore cannot read a setting it did
+# not declare, which is what keeps its cache key and its computation from drifting
+# apart.
+Part = namedtuple("Part", "name label channel keys compute")
+
+# What the epoch grid of every part depends on.
+_EPOCHING = ("Sampling_rate_hz", "Epoch_length_s", "Extension_epoch_s")
+# The defaults of every declared key: the configuration's own, never restated here.
+_DEFAULTS = default_configuration(0, 0, [])[0]
+
+
+def _spectrogram(rows, times, srate, settings):
+    """Per-epoch Welch spectrogram of the spectrogram channel, with its slow-wave
+    activity and aperiodic slope."""
+    power, freqs = compute_spectogram(
+        rows, times, srate, settings["Channel_for_spectogram"], settings["Epoch_length_s"])
+    return {"power": power, "freqs": freqs,
+            "swa": compute_swa(power, freqs), "slope": compute_slope(power, freqs)}
+
+
+def _wavelet_normalisation(rows, times, srate, settings):
+    """Per-frequency log-power statistics of the wavelet channel's spectrogram on the
+    wavelet frequency grid."""
+    limits = settings["Wavelet_frequency_limits_hz"]
+    tf_freqs = np.geomspace(max(float(limits[0]), 0.1), min(float(limits[1]), srate / 2 - 0.25), 120)
+    power, freqs = compute_spectogram(
+        rows, times, srate, settings["Wavelet_channel"], settings["Epoch_length_s"])
+    log_power = np.log10(np.maximum(power, 1e-30))
+    iqr = np.percentile(log_power, 75, axis=0) - np.percentile(log_power, 25, axis=0)
+    rms = np.sqrt(np.mean(log_power ** 2, axis=0))
+    return {
+        "tf_freqs": tf_freqs,
+        "tf_norm_median": np.interp(tf_freqs, freqs, np.median(log_power, axis=0)),
+        "tf_norm_iqr": np.interp(tf_freqs, freqs, np.maximum(iqr, 1e-6)),
+        "tf_norm_rms": np.interp(tf_freqs, freqs, np.maximum(rms, 1e-6)),
+        "tf_norm_median_linear": np.interp(tf_freqs, freqs, np.maximum(np.median(power, axis=0), 1e-30)),
+    }
+
+
+def _epoch_periodograms(rows, times, srate, settings):
+    """Welch periodogram of every epoch of the periodogram channel, raw and untrimmed."""
+    freqs, power = all_epoch_periodograms(
+        rows[settings["Periodogram_channel"]], times.starts, times.ends, srate)
+    return {"epoch_periodogram_freqs": freqs, "epoch_periodogram_power": power}
+
+
+def _wavelet_cache(rows, times, srate, settings):
+    """The wavelet panel's power cache; emptying it is the whole recompute."""
+    return {"tf_cache": {}}
+
+
+_PARTS = {part.name: part for part in (
+    Part("spectrogram", "Computing spectrogram…", "Channel_for_spectogram",
+         _EPOCHING, _spectrogram),
+    Part("wavelet_normalisation", "Computing…", "Wavelet_channel",
+         _EPOCHING + ("Wavelet_frequency_limits_hz",), _wavelet_normalisation),
+    Part("epoch_periodograms", "Computing…", "Periodogram_channel",
+         _EPOCHING, _epoch_periodograms),
+    Part("wavelet_cache", "Computing…", "Wavelet_channel",
+         _EPOCHING + ("Wavelet_frequency_limits_hz", "Wavelet_frequency_scale",
+                      "Wavelet_display_mode"), _wavelet_cache),
+)}
+
+# Analysis part names, in declaration order.
+PARTS = tuple(_PARTS)
+# Parts whose recompute is instant (clearing a cache): no busy indicator, no full
+# redraw, and nothing worth keeping in a cache.
 INSTANT_PARTS = ("wavelet_cache",)
+# Parts whose results are kept in the RAM and disk caches.
+CACHED_PARTS = tuple(name for name in PARTS if name not in INSTANT_PARTS)
 # How many results per analysis part stay in RAM: enough to flip between a couple of
 # channels or settings and get every earlier one back for free.
 _PART_CACHE_ENTRIES = 6
@@ -50,7 +123,8 @@ _PART_CACHE_ENTRIES = 6
 # switching every channel's filter and switching it back is still free, but never
 # more than this on a long high-density recording.
 _ROW_CACHE_BYTES = 1 << 30
-# Analysis parts that do not depend on each other are computed at the same time.
+# The analysis parts are computed at the same time: they are pure, and spend their
+# time in FFTs, which release the GIL, so they really do overlap.
 _POOL = ThreadPoolExecutor(max_workers=len(PARTS), thread_name_prefix="analysis")
 
 # What the displayed rows and analysis parts were last built from:
@@ -64,27 +138,32 @@ EMPTY = State((), {}, {}, None, {})
 # rows / overlay_rows: per channel (new row order) the stored row to keep, or None
 # to build it (overlay_rows is None without an overlay signal); stored rows not
 # listed are dropped. restore / compute: analysis parts to take from a cache (RAM
-# or disk) / to recompute; write: parts to write to the disk cache. state: the stored
-# state once the plan is carried out.
-Plan = namedtuple("Plan", "rows overlay_rows restore compute write state")
+# or disk) / to recompute; write: parts to write to the disk cache. settings: per
+# part, the settings to compute it from. state: the stored state once the plan is
+# carried out.
+Plan = namedtuple("Plan", "rows overlay_rows restore compute write settings state")
 
 
-def _part_inputs(rows, general, source):
-    """Inputs of each analysis part. A missing analysis channel means the first."""
-    first = next(iter(rows.values()), None)
+def _hashable(value):
+    """value as something a cache key can hold: settings are plain JSON."""
+    return tuple(value) if isinstance(value, list) else value
 
-    def channel(key):
-        return rows.get(general.get(key), first)
 
-    epoching = (general["Sampling_rate_hz"], general["Epoch_length_s"], tuple(general["Extension_epoch_s"]))
-    wavelet_limits = tuple(general.get("Wavelet_frequency_limits_hz", (0.25, 45)))
-    return {
-        "spectrogram": (channel("Channel_for_spectogram"), epoching, source),
-        "wavelet_normalisation": (channel("Wavelet_channel"), epoching, source, wavelet_limits),
-        "epoch_periodograms": (channel("Periodogram_channel"), epoching, source),
-        "wavelet_cache": (channel("Wavelet_channel"), epoching, wavelet_limits, source,
-                          general.get("Wavelet_frequency_scale"), general.get("Wavelet_display_mode")),
-    }
+def part_settings(part, general, order):
+    """The settings of `part`: the value of every key it declares (the configuration's
+    default where the recording has none), its channel key resolved to the row index
+    of that channel in `order`. An unknown analysis channel means the first."""
+    settings = {key: general.get(key, _DEFAULTS[key]) for key in part.keys}
+    settings[part.channel] = order.index(general[part.channel]) if general.get(part.channel) in order else 0
+    return settings
+
+
+def _part_inputs(part, settings, rows, order, source):
+    """What the part's result depends on: the inputs of the row it analyses (so the
+    cache survives renaming and reordering channels), the analysed signal, and the
+    value of every key the part declares."""
+    analysed = rows[order[settings[part.channel]]] if order else None
+    return (analysed, source) + tuple(_hashable(settings[key]) for key in part.keys)
 
 
 def plan(state, channels, general, overlay_signal, analyse_overlay, cached):
@@ -105,23 +184,20 @@ def plan(state, channels, general, overlay_signal, analyse_overlay, cached):
 
     same_overlay = overlay_signal is state.overlay_signal
     source = "overlay" if analyse_overlay and overlay_signal is not None else "original"
-    parts = _part_inputs(rows, general, source)
+    settings = {name: part_settings(part, general, order) for name, part in _PARTS.items()}
+    parts = {name: _part_inputs(_PARTS[name], settings[name], rows, order, source)
+             for name in PARTS}
     stale = [part for part in PARTS
              if state.parts.get(part) != parts[part] or (source == "overlay" and not same_overlay)]
-    restore = tuple(part for part in stale if part in _PART_DATA and parts[part] in cached.get(part, ()))
+    restore = tuple(part for part in stale if part in CACHED_PARTS and parts[part] in cached.get(part, ()))
     compute = tuple(part for part in stale if part not in restore)
-    write = tuple(part for part in compute if part in _PART_DATA) if source == "original" else ()
+    write = tuple(part for part in compute if part in CACHED_PARTS) if source == "original" else ()
     return Plan(
         kept(state.rows, rows),
         None if overlay_signal is None else kept(state.overlay_rows if same_overlay else {}, rows),
-        restore, compute, write,
+        restore, compute, write, settings,
         State(order, rows, {} if overlay_signal is None else rows, overlay_signal, parts),
     )
-
-
-def _part_label(part):
-    """Busy indicator text while part computes."""
-    return "Computing spectrogram…" if part == "spectrogram" else "Computing…"
 
 
 def busy_label(p):
@@ -131,7 +207,7 @@ def busy_label(p):
     if None in p.rows or (p.overlay_rows is not None and None in p.overlay_rows):
         return "Filtering…"
     real = [part for part in p.compute if part not in INSTANT_PARTS]
-    return _part_label(real[0]) if real else None
+    return _PARTS[real[0]].label if real else None
 
 
 def renamed(state, old_name, new_name):
@@ -209,71 +285,13 @@ def _trim_cache(cache, budget):
         total -= cache.pop(key).nbytes
 
 
-def _compute_wavelet_normalisation(ui):
-    """Per-frequency log-power statistics of the wavelet channel's spectrogram on the wavelet grid."""
-    limits = ui.config[0].get("Wavelet_frequency_limits_hz", [0.25, 45])
-    srate = ui.config[0]["Sampling_rate_hz"]
-    ui.tf_freqs = np.geomspace(max(float(limits[0]), 0.1), min(float(limits[1]), srate / 2 - 0.25), 120)
-    channel_idx = ui.channel_name_to_idx.get(ui.config[0].get("Wavelet_channel", ""), 0)
-    if channel_idx == ui.channel_name_to_idx.get(ui.config[0].get("Channel_for_spectogram", ""), 0):
-        power, freqs = ui.power, ui.freqs
-    else:
-        power, freqs = compute_spectogram(
-            get_active_analysis_data(ui), ui.times, srate, channel_idx, ui.config[0]["Epoch_length_s"])
-    log_power = np.log10(np.maximum(power, 1e-30))
-    iqr = np.percentile(log_power, 75, axis=0) - np.percentile(log_power, 25, axis=0)
-    rms = np.sqrt(np.mean(log_power ** 2, axis=0))
-    ui.tf_norm_median = np.interp(ui.tf_freqs, freqs, np.median(log_power, axis=0))
-    ui.tf_norm_iqr = np.interp(ui.tf_freqs, freqs, np.maximum(iqr, 1e-6))
-    ui.tf_norm_rms = np.interp(ui.tf_freqs, freqs, np.maximum(rms, 1e-6))
-    ui.tf_norm_median_linear = np.interp(ui.tf_freqs, freqs, np.maximum(np.median(power, axis=0), 1e-30))
-
-
-def _compute_spectrogram(ui):
-    ui.power, ui.freqs, ui.freqsOI, ui.swa, ui.slope = spectogram_to_ui(ui)
-
-
-def _reset_wavelet_cache(ui):
-    ui.tf_cache = {}
-
-
-_COMPUTE = {
-    "spectrogram": _compute_spectrogram,
-    "wavelet_normalisation": _compute_wavelet_normalisation,
-    "epoch_periodograms": precompute_all_epoch_periodograms,
-    "wavelet_cache": _reset_wavelet_cache,
-}
-
-# ui attributes holding the data of each part kept in the disk cache
-_PART_DATA = {
-    "spectrogram": ("power", "freqs", "swa", "slope"),
-    "wavelet_normalisation": ("tf_freqs", "tf_norm_median", "tf_norm_iqr", "tf_norm_rms", "tf_norm_median_linear"),
-    "epoch_periodograms": ("epoch_periodogram_freqs", "epoch_periodogram_power"),
-}
-
-
-def _compute_groups(ui, compute):
-    """`compute` split into groups that must run one after the other; the parts inside
-    a group run at the same time. They write different ui attributes and spend their
-    time in FFTs, which release the GIL, so they really do overlap. The only order
-    that matters is that the wavelet normalisation reuses ui.power when its channel is
-    the spectrogram's."""
-    if not compute:
-        return ()
-    index = getattr(ui, "channel_name_to_idx", {})
-    shared = (index.get(ui.config[0].get("Wavelet_channel", ""), 0)
-              == index.get(ui.config[0].get("Channel_for_spectogram", ""), 0))
-    if shared and "spectrogram" in compute and "wavelet_normalisation" in compute:
-        return (("spectrogram",), tuple(part for part in compute if part != "spectrogram"))
-    return (tuple(compute),)
-
-
 class _Store:
     """The module's state for one opened recording (one primary raw array). disk
     mirrors the disk cache: per part, (inputs, data). rows / overlay_row cache
     displayed rows by their inputs, parts caches analysis data by its inputs, so
     that undoing a settings change (or going back to a channel looked at before)
-    costs nothing."""
+    costs nothing. results holds the data of the parts the last plan restored or
+    recomputed, waiting to be applied to the window."""
 
     def __init__(self, raw, disk):
         self.raw = raw
@@ -282,6 +300,7 @@ class _Store:
         self.rows = {}
         self.overlay_rows = {}
         self.parts = {part: dict([entry]) for part, entry in disk.items()}
+        self.results = {}
 
     def cached_keys(self):
         """Per analysis part, the inputs its cached results were computed from."""
@@ -300,7 +319,7 @@ def _store(ui):
     store = getattr(ui, "_displayed_signal", None)
     if store is None or store.raw is not ui.eeg_data:
         cache = read_cache(ui)
-        disk = {part: cache[part] for part in _PART_DATA
+        disk = {part: cache[part] for part in CACHED_PARTS
                 if isinstance(cache.get(part), tuple) and len(cache[part]) == 2}
         store = ui._displayed_signal = _Store(ui.eeg_data, disk)
     return store
@@ -308,6 +327,7 @@ def _store(ui):
 
 def _execute(ui, store, p, report=None):
     """Carry out plan p (pure compute, no GUI objects: may run on a worker thread).
+    The analysis results land in store.results, for _apply to write to the window.
     report(text), if given, is called with the busy indicator text matching the
     step about to run."""
     report = report or (lambda text: None)
@@ -324,33 +344,38 @@ def _execute(ui, store, p, report=None):
         order=p.state.order, rows=p.state.rows,
         overlay_rows=p.state.overlay_rows, overlay_signal=p.state.overlay_signal)
 
-    for part in PARTS:
-        if part in p.restore:
-            for name, value in store.parts[part][p.state.parts[part]].items():
-                setattr(ui, name, value)
-    for group in _compute_groups(ui, p.compute):
-        for part in group:
-            if part not in INSTANT_PARTS:
-                report(_part_label(part))
-                break
-        if len(group) == 1:
-            _COMPUTE[group[0]](ui)
-        else:
-            list(_POOL.map(lambda part: _COMPUTE[part](ui), group))
-        for part in group:
-            if part in _PART_DATA:
-                store.remember(part, p.state.parts[part],
-                               {name: getattr(ui, name) for name in _PART_DATA[part]})
-    if "spectrogram" in p.restore:
-        ui.freqsOI = freqs_of_interest(ui.freqs, ui.config)
-        if getattr(ui, "slope", None) is None:  # cache file written before the slope existed
-            ui.slope = compute_slope(ui.power, ui.freqs)
+    results = {part: store.parts[part][p.state.parts[part]] for part in p.restore}
+    if p.compute:
+        real = [part for part in p.compute if part not in INSTANT_PARTS]
+        if real:
+            report(_PARTS[real[0]].label)
+        rows = get_active_analysis_data(ui)
+
+        def run(part):
+            return _PARTS[part].compute(rows, ui.times, srate, p.settings[part])
+
+        for part, data in zip(p.compute, _POOL.map(run, p.compute)):
+            results[part] = data
+            if part in CACHED_PARTS:
+                store.remember(part, p.state.parts[part], data)
+    store.results = results
 
     for part in p.write:
-        store.disk[part] = (p.state.parts[part], store.parts[part][p.state.parts[part]])
+        store.disk[part] = (p.state.parts[part], results[part])
     if p.write:
         write_cache(ui, store.disk)
     store.state = p.state
+
+
+def _apply(ui, results):
+    """Write the analysis results of the parts the plan restored or recomputed to the
+    window. The frequencies of interest are not part of any result: they follow the
+    display limits, which no part depends on, so they are derived here every time."""
+    for data in results.values():
+        for name, value in data.items():
+            setattr(ui, name, value)
+    if "spectrogram" in results:
+        ui.freqsOI = freqs_of_interest(ui.freqs, ui.config)
 
 
 def settings_changed(ui, callback=None):
@@ -367,7 +392,8 @@ def settings_changed(ui, callback=None):
     )
 
     def done(_=None):
-        paint(ui, SETTINGS, set(p.restore) | set(p.compute))
+        _apply(ui, store.results)
+        ui.navigation.paint(SETTINGS, set(p.restore) | set(p.compute))
         save_configuration(ui)
         if callback is not None:
             callback()
@@ -388,7 +414,7 @@ def channel_renamed(ui, old_name, new_name):
     if store is not None:
         store.state = renamed(store.state, old_name, new_name)
     rebuild_channel_index(ui)
-    paint(ui, SETTINGS)
+    ui.navigation.paint(SETTINGS)
     freqs, power, channel_name = compute_epoch_periodogram(ui, ui.this_epoch)
     ui.RectanglePower.update_powerline(freqs, power, channel_name)
     save_configuration(ui)

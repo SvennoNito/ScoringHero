@@ -1,12 +1,7 @@
-import os
-
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QSpinBox, QStackedWidget
 
-from eeg.datatypes import scoring_path
 from style.roles import set_role
-from utilities.epoch_status import epoch_status
-from utilities.navigation import view_epoch
 from widgets.stageBadge import StageBadge, stage_text_color, stage_tint
 
 
@@ -105,23 +100,24 @@ class StatusReadout:
         statusbar.addPermanentWidget(self.state)
         statusbar.addPermanentWidget(self.file)
 
-    def update(self, ui):
+    def update(self, state):
+        """Fill the readout from a `StatusBarState` (see utilities.epoch_status)."""
         # Every label gets the application font explicitly: the ones restyled by set_role
         # below otherwise end up in a different size than the untouched ones.
         for label in (self.stage, self.comparison, self.confidence, self.clock, self.state, self.file):
             label.setFont(QApplication.font())
-        status = epoch_status(ui)
-        self.epoch.show_epoch(view_epoch(ui))
+        status = state.status
+        self.epoch.show_epoch(state.epoch)
         self.stage.setText(status.stage)
         self.stage.setStyleSheet(
             f"background: {stage_tint(status.stage)}; color: {stage_text_color(status.stage)};"
             "border-radius: 4px; padding: 0 8px; font-weight: 700;"
         )
         badge = self.stage_badge
-        badge.setVisible(ui.config[0].get("Show_stage_badge", True))
+        badge.setVisible(state.show_badge)
         badge.show_stage(
             status.stage, status.comparison_stage, status.disagrees,
-            ui.config[0].get("Stage_badge_position", [0.5, 0.5]), ui.config[0].get("Stage_badge_size", 24),
+            state.badge_position, state.badge_size,
         )
         self.comparison.setText(status.comparison or "")
         self.comparison.setVisible(status.comparison is not None)
@@ -129,15 +125,12 @@ class StatusReadout:
         self.confidence.setText(status.confidence)
         self.clock.setText(status.clock)
 
-        state = []
-        if ui.scoring_save_failed:
-            state.append("Unsaved changes")
-        if ui.scoring_comparison is not None:
-            state.append(f"Comparison: {ui.comparison_name}{getattr(ui, 'comparison_suffix', '')}")
-        self.state.setText(" · ".join(state))
-        self.state.setVisible(bool(state))
-        set_role(self.state, "error" if ui.scoring_save_failed else None)
-        eeg = getattr(ui, "eeg_file_name", "")
-        extra = getattr(ui, "eeg_extra_files", 0)
-        eeg_text = f"{eeg} (+{extra})" if extra else eeg
-        self.file.setText(f"EEG: {eeg_text}  ·  Scoring: {os.path.basename(scoring_path(ui))}")
+        labels = []
+        if state.save_failed:
+            labels.append("Unsaved changes")
+        if state.comparison_label is not None:
+            labels.append(state.comparison_label)
+        self.state.setText(" · ".join(labels))
+        self.state.setVisible(bool(labels))
+        set_role(self.state, "error" if state.save_failed else None)
+        self.file.setText(state.files)

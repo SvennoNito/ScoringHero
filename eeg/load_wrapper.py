@@ -1,5 +1,4 @@
-import os
-import numpy as np
+from collections import namedtuple
 from config.channel_settings import append_channels
 from config.write_configuration import write_configuration
 from config.load_configuration import load_configuration
@@ -9,12 +8,9 @@ from scoring_model.formats import load_scoringhero
 from scoring_model.scoring import Scoring
 from widgets.resolveDialog import resolve_loaded
 from scoring_model.event_records import add_records, events_from_records
-from .datatypes import DATATYPES, resolve_scoring_path
-from .load_physio import (
-    LengthMismatch,
-    add_physio_batch_with_resolutions,
-    load_physio_batch_with_resolutions,
-)
+from .datatypes import resolve_scoring_path
+from .load_physio import LengthMismatch, add_physio_batch_with_resolutions
+from .recording_import import load_recording
 from .physio_event_assignment_dialog import ask_physio_event_records
 from .physio_length_mismatch_dialog import PhysioLengthMismatchDialog
 from .physio_signal_or_event_dialog import PhysioSignalOrEventDialog
@@ -25,19 +21,15 @@ from signal_processing.times_vector import times_vector
 from utilities.apply_tf_visibility import apply_tf_visibility
 from utilities.channel_index import rebuild_channel_index
 from utilities.enable_recording_ui import enable_recording_ui
-from utilities.display import update_export_menu_state
+from export.export_sleep_report import update_export_menu_state
 from utilities.busy_indicator import run_busy
+from utilities.hypnogram_data import hypnogram_data
 from utilities.overlay_state import drop_overlay_signal
-from utilities.navigation import reset as reset_navigation
 from .displayed_signal import settings_changed
 
-
-def load_single(filename_prefix, datatype):
-    """Load a single EEG file and return (eeg_data, srate, channel_names, units).
-
-    All signals are at the common (highest native) sampling rate srate.
-    """
-    return DATATYPES[datatype].load(filename_prefix)
+# What loading a recording produced, off the GUI thread: the Recording itself and the
+# ScoringHero scoring file found next to it (None if there is none).
+LoadedRecording = namedtuple("LoadedRecording", "recording scoring")
 
 
 def _repair_stored_sampling_rate(ui, srate):
@@ -52,7 +44,7 @@ def _repair_stored_sampling_rate(ui, srate):
 
 def _reset_for_new_recording(ui):
     ui.slope = None  # belongs to the previous recording until the spectrogram is there
-    reset_navigation(ui)  # first epoch, no scrolling
+    ui.navigation.reset()  # first epoch, no scrolling
     ui.SessionClock.restart()  # the session clock counts the time spent on this recording
     clear_comparison(ui)  # a comparison scoring belongs to the previous recording
 
@@ -124,8 +116,7 @@ def load_wrapper(ui, datatype, extra_files=None):
     resolutions = _resolve_physio_ambiguities(ui, datatype, extra_files)
     if resolutions is None:
         return
-    loaded = _load_heavy(ui, datatype, extra_files, resolutions)
-    _show_loaded(ui, loaded)
+    _show_loaded(ui, _load_heavy(ui.filename, datatype, extra_files, resolutions))
 
 
 def load_wrapper_busy(ui, datatype, extra_files, on_error):
@@ -139,91 +130,59 @@ def load_wrapper_busy(ui, datatype, extra_files, on_error):
         return
     if resolutions is None:
         return
+    filename = ui.filename
     run_busy(ui, "Loading recording…",
-             lambda report: _load_heavy(ui, datatype, extra_files, resolutions),
+             lambda report: _load_heavy(filename, datatype, extra_files, resolutions),
              lambda loaded: _show_loaded(ui, loaded), on_error)
 
 
-def _load_heavy(ui, datatype, extra_files, resolutions):
-    """Pure-compute half of loading (no GUI objects). Returns the loaded ScoringHero file (None if there is none)."""
-    if datatype == "physio":
-        primary_path = f"{ui.filename}.tsv.gz"
-        ui.eeg_data, srate, channel_names, units, event_values = load_physio_batch_with_resolutions(
-            [primary_path, *(extra_files or [])], resolutions
-        )
-        if srate is None:
-            raise ValueError(
-                "The selected file(s) contain only event markers, with no signal file. "
-                "A new recording needs at least one signal file to define its channels "
-                "and length."
-            )
-    else:
-        ui.eeg_data, srate, channel_names, units = load_single(ui.filename, datatype)
-
-        if extra_files:
-            for filepath in extra_files:
-                prefix, _ = os.path.splitext(filepath)
-                extra_data, extra_srate, extra_channel_names, extra_units = load_single(prefix, datatype)
-                if extra_srate != srate:
-                    raise ValueError(
-                        f"Sampling rate mismatch: primary file has {srate} Hz, "
-                        f"but '{os.path.basename(filepath)}' has {extra_srate} Hz."
-                    )
-                if extra_data.shape[1] != ui.eeg_data.shape[1]:
-                    raise ValueError(
-                        f"Sample count mismatch: primary file has {ui.eeg_data.shape[1]} samples, "
-                        f"but '{os.path.basename(filepath)}' has {extra_data.shape[1]} samples. "
-                        f"All files must have the same number of samples."
-                    )
-                ui.eeg_data = np.vstack([ui.eeg_data, extra_data])
-                channel_names = channel_names + extra_channel_names
-                units = units + extra_units
-
-    ui._physio_event_values = event_values if datatype == "physio" else []
-
-    try:
-        numchans = ui.eeg_data.shape[0]
-    except:
-        numchans = 6
-
-    # Raw data stays in file order; each channel shows the file signal at its Signal_index
-    ui.signal_names = channel_names
-    ui.config = load_configuration(f"{ui.filename}.config.json", numchans, srate, channel_names, ui.app_path, units=units)
-    _repair_stored_sampling_rate(ui, srate)
-
-    ui.numepo = number_of_epochs(
-        ui.eeg_data.shape[1],
-        ui.config[0]["Sampling_rate_hz"],
-        ui.config[0]["Epoch_length_s"],
-    )
-    path = resolve_scoring_path(ui.filename)
-    loaded = load_scoringhero(path) if path else None
-
-    times_vector(ui)
-    return loaded
+def _load_heavy(filename, datatype, extra_files, resolutions):
+    """Pure-compute half of loading, run on a worker thread: reads the recording's
+    file(s) and the scoring file next to them into a LoadedRecording. It touches
+    neither the main window nor the disk otherwise -- every write lives in
+    _show_loaded."""
+    recording = load_recording(filename, datatype, extra_files, resolutions)
+    path = resolve_scoring_path(filename)
+    return LoadedRecording(recording, load_scoringhero(path) if path else None)
 
 
 def _show_loaded(ui, loaded):
-    """GUI-thread half of loading: build the primary scoring (resolving a mismatching
-    file with the user; cancel or no file gives an empty scoring, and nothing is
-    written until the first edit) and the annotation objects, then the displayed
-    signal and analysis data (from the disk cache where still valid), drawing every
-    panel."""
-    n_epochs, epoch_length_s = ui.numepo, ui.config[0]["Epoch_length_s"]
+    """GUI-thread half of loading: make the Recording the heavy step built the open
+    recording (its channel configuration is read here, and a stored sampling rate the
+    loader disagrees with is corrected and written back), build the primary scoring
+    (resolving a mismatching file with the user; cancel or no file gives an empty
+    scoring, and nothing is written until the first edit) and the annotation objects,
+    then the displayed signal and analysis data (from the disk cache where still
+    valid), drawing every panel."""
+    recording = loaded.recording
+    # Raw data stays in file order; each channel shows the file signal at its Signal_index
+    ui.eeg_data = recording.data
+    ui.signal_names = recording.channel_names
+    ui.config = load_configuration(f"{ui.filename}.config.json", recording.n_channels,
+                                   recording.srate, recording.channel_names,
+                                   ui.app_path, units=recording.units)
+    _repair_stored_sampling_rate(ui, recording.srate)
+
+    epoch_length_s = ui.config[0]["Epoch_length_s"]
+    ui.numepo = number_of_epochs(recording.n_samples, recording.srate, epoch_length_s)
+    times_vector(ui)
+
+    n_epochs = ui.numepo
+    scoring_file = loaded.scoring
     scoring, events = None, []
-    if loaded is not None:
-        scoring = resolve_loaded(ui, loaded, n_epochs, epoch_length_s)
-        events = loaded.events
+    if scoring_file is not None:
+        scoring = resolve_loaded(ui, scoring_file, n_epochs, epoch_length_s)
+        events = scoring_file.events
     ui.scoring = scoring if scoring is not None else Scoring(n_epochs, epoch_length_s)
     ui.events = events_from_records(events, epoch_length_s, n_epochs)
-    add_records(ui.events, ask_physio_event_records(ui._physio_event_values, epoch_length_s))
+    add_records(ui.events, ask_physio_event_records(recording.event_values, epoch_length_s))
     # Artefact-slot (slot 0) events mark their epochs unclean; the scoring just built
     # knows nothing about them yet.
     sync_clean(ui.scoring, set(), ui.events.artefact_epochs())
     ui.EpochCounter.set_total(ui.numepo)
 
     def shown():
-        reset_navigation(ui)  # the slider scale follows the recording's epoch length
+        ui.navigation.reset()  # the slider scale follows the recording's epoch length
         apply_tf_visibility(ui)
         update_export_menu_state(ui)
         enable_recording_ui(ui)
@@ -244,20 +203,19 @@ def add_signal_wrapper_busy(ui, filenames, on_error):
         return
     if resolutions is None:
         return
+    existing_data, existing_srate = ui.eeg_data, ui.config[0]["Sampling_rate_hz"]
     run_busy(ui, "Adding signal…",
-             lambda report: _add_signal_heavy(ui, filenames, resolutions),
+             lambda report: _add_signal_heavy(filenames, resolutions, existing_data, existing_srate),
              lambda result: _show_added(ui, result), on_error)
 
 
-def _add_signal_heavy(ui, filenames, resolutions):
+def _add_signal_heavy(filenames, resolutions, existing_data, existing_srate):
     """Pure-compute half of adding (no GUI objects, runs on a worker thread). Returns
     (eeg_data, srate, new_channel_names, new_units, event_values), or a LengthMismatch
     if the incoming batch resolves to more samples than the open recording (resolved on
     the GUI thread afterwards, in _show_added: the actual resulting lengths are only
     known once this heavy step has parsed and resampled the batch)."""
-    return add_physio_batch_with_resolutions(
-        filenames, resolutions, ui.eeg_data, ui.config[0]["Sampling_rate_hz"]
-    )
+    return add_physio_batch_with_resolutions(filenames, resolutions, existing_data, existing_srate)
 
 
 def _resolve_length_mismatch(ui, mismatch):
@@ -324,5 +282,5 @@ def _show_added(ui, result):
     # settings_changed's repaint leaves the hypnogram alone when the batch touched no
     # channels (an Event-only Add): redraw the hypnogram's events unconditionally so
     # newly added events show up without a channel change forcing it.
-    ui.HypnogramWidget.update_events(ui)
+    ui.HypnogramWidget.update_events(hypnogram_data(ui))
     settings_changed(ui, lambda: apply_tf_visibility(ui))

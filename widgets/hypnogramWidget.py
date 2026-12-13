@@ -11,7 +11,6 @@ from scoring_model.scoring import disagreements
 from scoring_model.events import N_SLOTS
 
 SWA_COLOR = (0, 0, 0, 100)
-SLOPE_COLOR = (0, 90, 170, 90)
 
 INFO_TEXT = (
     "<b>Hypnogram</b><br>"
@@ -21,10 +20,7 @@ INFO_TEXT = (
     "imported comparison scoring disagrees.<br>"
     "<span style='color:rgb(90,90,90);'>Grey curve</span>: slow-wave activity "
     "(0.5\u20134 Hz power per epoch), smoothed by the SWA slider, scaled [min max].<br>"
-    "<span style='color:rgb(0,90,170);'>Blue curve</span>: aperiodic slope (FLAT, "
-    "2\u201324 Hz) per epoch, scaled [min max]: lower (further down) means a steeper "
-    "background, as in deep sleep.<br>"
-    "Both curves use the spectrogram channel; click anywhere to jump to that epoch."
+    "Curve uses the spectrogram channel; click anywhere to jump to that epoch."
 )
 
 COMPARISON_COLOR = (75, 0, 130)  # deep purple (indigo), dark enough to read on white
@@ -37,6 +33,12 @@ COMPARISON_TITLE = (
 
 def _hypnogram_digits(scoring):
     return np.array([scoring.hypnogram_digit(e) for e in range(len(scoring))])
+
+
+def _epoch_steps(values):
+    """One value per epoch as a step trace for the doubled time vector: every epoch is
+    drawn from its value down to one stage below, so the steps touch."""
+    return np.concatenate(np.column_stack((values, values - 1)))
 
 
 def _scaled_into_stage_range(values):
@@ -96,7 +98,6 @@ class HypnogramWidget(QWidget):
         self.stage_items = {}
         self.epoch_indicator_line = None
         self.swa_item = None
-        self.slope_item = None
 
         # Info icon in the top-right corner (same control as the periodogram's)
         self.info = QLabel("\u24d8", self.axes)
@@ -118,25 +119,21 @@ class HypnogramWidget(QWidget):
             self._place_info()
         return False
 
-    def draw_hypnogram(self, ui):
+    def draw_hypnogram(self, data):
         """Redraw for the current scoring and epoch grid. The stage traces, the SWA
         trace and the epoch indicator are made once and refilled on later draws, so a
         configuration change does not rebuild the whole panel."""
-        self.times = np.arange(0, ui.numepo) * ui.config[0]["Epoch_length_s"] / 3600
+        self.times = np.arange(0, data.numepo) * data.config["Epoch_length_s"] / 3600
         times = np.repeat(self.times, 2)
         if not self.stage_items:
             for stage, color in self.colors.items():
                 item = pg.PlotDataItem(pen=pg.mkPen(color=color, width=1))
                 self.axes.addItem(item)
                 self.stage_items[stage] = item
-        stages = _hypnogram_digits(ui.scoring)
-        for stage, item in self.stage_items.items():
-            data = np.full(ui.numepo, np.nan)
-            data[stages == stage] = stage
-            item.setData(times, np.concatenate(np.column_stack((data, data - 1))))
+        self._fill_stage_items(data.scoring, data.numepo)
 
         # Draw events
-        self.update_events(ui)
+        self.update_events(data)
 
         # Axis limits
         self.axes.setXRange(times[0], times[-1], padding=0)
@@ -151,62 +148,66 @@ class HypnogramWidget(QWidget):
             self.epoch_indicator_line.setPos(self.times[0])
 
         # X axis ticks
-        self._update_time_ticks(ui)
+        self._update_time_ticks(data.config)
 
         # Draw comparison overlay (disagreement epochs in deep purple) and its legend title
-        self._redraw_comparison_overlay(ui)
-        self.axes.setTitle(COMPARISON_TITLE if ui.scoring_comparison is not None else None)
+        self._redraw_comparison_overlay(data)
+        self.axes.setTitle(COMPARISON_TITLE if data.comparison is not None else None)
 
         # Draw SWA
-        self.draw_swa_in_time(ui.swa)
+        self.draw_swa_in_time(data.swa)
 
-        # Draw the aperiodic slope behind the stages
-        self.draw_slope_in_time(getattr(ui, "slope", None))
+    def _fill_stage_items(self, scoring, numepo):
+        """Fill the one trace per stage with the scored epochs of that stage."""
+        stages = _hypnogram_digits(scoring)
+        times = np.repeat(self.times, 2)
+        for stage, item in self.stage_items.items():
+            data = np.full(numepo, np.nan)
+            data[stages == stage] = stage
+            item.setData(times, _epoch_steps(data))
 
-    def draw_events(self, ui):
+    def draw_events(self, data):
         times = np.repeat(self.times, 2)
         for slot in range(N_SLOTS):
-            epochs = sorted(ui.events.covered_epochs(slot))
+            epochs = sorted(data.events.covered_epochs(slot))
             if epochs:
-                data = np.zeros(ui.numepo)
-                data[:] = np.nan
-                data[epochs] = 2
-                data = np.concatenate(np.column_stack((data, data - 1)))
-                pen = pg.mkPen(color=ui.events.colour(slot)[0:3], width=2)
-                item = pg.PlotDataItem(times, data, pen=pen)
+                values = np.full(data.numepo, np.nan)
+                values[epochs] = 2
+                pen = pg.mkPen(color=data.events.colour(slot)[0:3], width=2)
+                item = pg.PlotDataItem(times, _epoch_steps(values), pen=pen)
                 self.axes.addItem(item)
                 self.event_items.append(item)
 
-    def update_events(self, ui):
+    def update_events(self, data):
         for item in self.event_items:
             self.axes.removeItem(item)
         self.event_items = []
-        self.draw_events(ui)
+        self.draw_events(data)
 
-    def _update_time_ticks(self, ui):
+    def _update_time_ticks(self, config):
         max_hour = int(self.times[-1])
         if max_hour < 1:
             self.axes.getAxis("bottom").setTicks([])
             return
-        time_unit = ui.config[0].get("EEG_panel_time_unit", "Seconds")
+        time_unit = config.get("EEG_panel_time_unit", "Seconds")
         if time_unit == "Clock Time":
-            start_s = parse_start_time(ui.config[0].get("Recording_start_time", "00:00"))
+            start_s = parse_start_time(config.get("Recording_start_time", "00:00"))
             hour_ticks = [(h, format_clock_time(start_s + h * 3600)) for h in range(1, max_hour + 1)]
         else:
             hour_ticks = [(h, f"{h}h") for h in range(1, max_hour + 1)]
         self.axes.getAxis("bottom").setTicks([hour_ticks])
 
-    def update_time_axis(self, ui):
-        self._update_time_ticks(ui)
+    def update_time_axis(self, config):
+        self._update_time_ticks(config)
 
-    def _draw_comparison_overlay(self, ui):
+    def _draw_comparison_overlay(self, data):
         """Overlay disagreement epochs in deep purple, showing the comparison scoring's stage."""
-        disagreeing = disagreements(ui.scoring, ui.scoring_comparison)
+        disagreeing = disagreements(data.scoring, data.comparison)
         if not disagreeing:
             return
 
         times = np.repeat(self.times, 2)
-        comparison_digits = _hypnogram_digits(ui.scoring_comparison)
+        comparison_digits = _hypnogram_digits(data.comparison)
 
         # Collect (epoch, digit) pairs for disagreement epochs that have a digit
         ep_digit_pairs = [
@@ -221,18 +222,17 @@ class HypnogramWidget(QWidget):
         pen = pg.mkPen(color=COMPARISON_COLOR, width=3)
 
         for stage_val in unique_vals:
-            data = np.full(ui.numepo, np.nan)
+
+
+
+
+            values = np.full(data.numepo, np.nan)
             for ep, digit in ep_digit_pairs:
                 if digit == stage_val:
-                    data[ep] = stage_val
-            data = np.concatenate(np.column_stack((data, data - 1)))
-            item = pg.PlotDataItem(times, data, pen=pen)
+                    values[ep] = stage_val
+            item = pg.PlotDataItem(times, _epoch_steps(values), pen=pen)
             self.axes.addItem(item)
             self.comparison_items.append(item)
-
-
-
-
 
     def draw_swa_in_time(self, SWA):
         if self.swa_item is None:
@@ -243,17 +243,6 @@ class HypnogramWidget(QWidget):
             )
             self.axes.addItem(self.swa_item)
         self.scale_swa(SWA, self.kernel)
-
-    def draw_slope_in_time(self, slope):
-        """Aperiodic slope per epoch, [min max] scaled into the stage range. It needs no
-        slider: the slope has no extreme values that would flatten the curve."""
-        if self.slope_item is None:
-            self.slope_item = pg.PlotDataItem(pen=pg.mkPen(color=SLOPE_COLOR, width=1))
-            self.axes.addItem(self.slope_item)
-        if slope is None or len(slope) != len(self.times) or np.all(np.isnan(slope)):
-            self.slope_item.setData([], [])
-            return
-        self.slope_item.setData(self.times, _scaled_into_stage_range(np.asarray(slope, dtype=float)))
 
     def scale_swa(self, SWA, kernel):
         SWA = self.median_filter(SWA, kernel)
@@ -276,23 +265,16 @@ class HypnogramWidget(QWidget):
         return number if number % 2 == 0 else number + 1
 
 
-    def update_hypnogram(self, ui):
-        stages = _hypnogram_digits(ui.scoring)
-        times = np.repeat(self.times, 2)
-        for stage, item in self.stage_items.items():
-            data = np.zeros(ui.numepo)
-            data[:] = np.nan
-            data[stages == stage] = stage
-            data = np.concatenate(np.column_stack((data, data - 1)))
-            item.setData(times, data)
-        self._redraw_comparison_overlay(ui)
+    def update_hypnogram(self, data):
+        self._fill_stage_items(data.scoring, data.numepo)
+        self._redraw_comparison_overlay(data)
 
-    def _redraw_comparison_overlay(self, ui):
+    def _redraw_comparison_overlay(self, data):
         for item in self.comparison_items:
             self.axes.removeItem(item)
         self.comparison_items = []
-        if ui.scoring_comparison is not None:
-            self._draw_comparison_overlay(ui)
+        if data.comparison is not None:
+            self._draw_comparison_overlay(data)
 
     def update_epoch_indicator(self, this_epoch):
         self.epoch_indicator_line.setPos(self.times[this_epoch])

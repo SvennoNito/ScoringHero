@@ -17,7 +17,10 @@ Both scopes end in the expensive panels (epoch periodogram, time-frequency), whi
 navigation defers until navigation stands still.
 """
 
+from export.export_sleep_report import update_export_menu_state
 from signal_processing.compute_epoch_periodogram import compute_epoch_periodogram
+from utilities.epoch_status import status_bar_state
+from utilities.hypnogram_data import hypnogram_data
 from utilities.overlay_state import get_overlay_signal_for_display
 from utilities.tf_config_helper import call_tf_widget
 
@@ -26,8 +29,9 @@ def paint_panels(ui, *, full_signal, parts, epoch, middle_epoch, offset_s, span)
     """The cheap panels. `full_signal` rebuilds the signal panel instead of updating it
     in place; `parts` names the analysis parts whose panels were recomputed."""
     if "spectrogram" in parts:
-        ui.SpectogramWidget.draw_spectogram(ui.power, ui.freqs, ui.freqsOI, ui.config)
-        ui.HypnogramWidget.draw_hypnogram(ui)  # the SWA trace comes from the spectrogram
+        ui.SpectogramWidget.draw_spectogram(ui.power, ui.freqs, ui.freqsOI, ui.config,
+                                            getattr(ui, "slope", None))
+        ui.HypnogramWidget.draw_hypnogram(hypnogram_data(ui))  # the SWA trace comes from the spectrogram
 
     overlay = get_overlay_signal_for_display(ui)
     if full_signal:
@@ -42,7 +46,7 @@ def paint_panels(ui, *, full_signal, parts, epoch, middle_epoch, offset_s, span)
         ui.SignalWidget.text_amplitude_signal.setText("")
         ui.SignalWidget.text_period.setText("")
 
-    ui.StatusReadout.update(ui)
+    ui.StatusReadout.update(status_bar_state(ui))
     ui.SpectogramWidget.update_epoch_indicator(middle_epoch)
     ui.HypnogramWidget.update_epoch_indicator(middle_epoch)
     ui.SignalWidget.draw_events(ui.events, span)
@@ -56,8 +60,3 @@ def paint_heavy(ui, *, epoch, offset_s):
     call_tf_widget(ui, epoch, offset_s)
 
 
-def update_export_menu_state(ui):
-    """Enable/disable sleep report export based on scoring availability."""
-    has_scores = any(stage is not None for stage in ui.scoring.stages())
-    if hasattr(ui, "action_export_sleep_report"):
-        ui.action_export_sleep_report.setEnabled(has_scores)

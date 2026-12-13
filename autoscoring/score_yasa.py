@@ -2,8 +2,7 @@ from mne import create_info
 from mne.io import RawArray
 from yasa import SleepStaging
 from .autoscore_results import apply_yasa
-from utilities.navigation import paint
-
+from utilities.hypnogram_data import hypnogram_data
 
 def score_yasa(ui):
 
@@ -19,5 +18,5 @@ def score_yasa(ui):
     apply_yasa(ui.scoring, stages, confidence)
 
     ui.save_scoring()
-    ui.HypnogramWidget.draw_hypnogram(ui)
-    paint(ui)
+    ui.HypnogramWidget.draw_hypnogram(hypnogram_data(ui))
+    ui.navigation.paint()

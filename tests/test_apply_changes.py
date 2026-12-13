@@ -9,7 +9,7 @@ from config.apply_changes import apply_changes
 
 def _ui(levels):
     return SimpleNamespace(
-        config=[{"Wavelet_power_limits": {"Z-scored Power": [-1, 2]}}, []],
+        config=[{"Wavelet_power_limits": {"dB (median baseline)": [-1, 2]}}, []],
         TFWidget=SimpleNamespace(update_levels_only=levels.append),
     )
 

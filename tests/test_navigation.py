@@ -9,15 +9,16 @@ from signal_processing.times_vector import epoch_window, turn_into_epochs
 from utilities.navigation import Navigation
 
 
-class _Slider:
+class _Bar:
     def __init__(self):
-        self.offset = 0.0
+        self.position = 0.0
+        self.span = (0.0, 0.0)
 
-    def show_offset(self, offset_s):
-        self.offset = offset_s
+    def show_position(self, start_s):
+        self.position = start_s
 
-    def set_epoch_length(self, epoch_length_s):
-        self.epoch_length_s = epoch_length_s
+    def set_span(self, recording_s, window_s):
+        self.span = (recording_s, window_s)
 
 
 class _UI:
@@ -27,7 +28,7 @@ class _UI:
         self.numepo = numepo
         self.config = ({"Epoch_length_s": epoch_length_s}, [])
         self.times = turn_into_epochs(numepo * epoch_length_s * srate, epoch_length_s, srate, 0, 0)
-        self.NavigationSlider = _Slider()
+        self.NavigationBar = _Bar()
         self.navigation = Navigation(self)
         self.navigation.goto(5)
 
@@ -74,8 +75,27 @@ def test_snap_moves_to_the_epoch_in_the_middle_and_reports_the_key_as_used(nav):
     nav.scroll(20)
     assert nav.snap() is True
     assert nav.epoch == 6 and nav.offset == 0
-    assert nav._ui.NavigationSlider.offset == 0
+    assert nav._ui.NavigationBar.position == pytest.approx(6 * 30)
     assert nav.snap() is False  # already on the grid: the key does something else
+
+
+def test_the_navigation_bar_positions_the_view_anywhere_in_the_recording(nav):
+    assert nav.go_to_time(74.5) is True
+    assert nav.epoch == 2 and nav.offset == pytest.approx(14.5)
+    assert nav.visible_span()[0] == pytest.approx(74.5)
+    assert nav.go_to_time(74.5) is False  # already there
+    nav.go_to_time(10 ** 6)  # past the end: the last epoch, not beyond it
+    assert nav.epoch == nav._ui.numepo - 1 and nav.offset == 0
+    nav.go_to_time(-5)
+    assert nav.epoch == 0 and nav.offset == 0
+
+
+def test_the_navigation_bar_shows_the_window_in_the_whole_recording(nav):
+    nav.scroll(12)
+    bar = nav._ui.NavigationBar
+    assert bar.position == pytest.approx(5 * 30 + 12)
+    assert bar.span[0] == pytest.approx(10 * 30)  # whole recording
+    assert bar.span[1] == pytest.approx(30, abs=0.5)  # handle: the displayed window
 
 
 def test_goto_clamps_to_the_recording_and_leaves_the_grid_alone(nav):

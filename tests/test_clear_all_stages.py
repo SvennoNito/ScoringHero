@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from scoring_model.scoring import Scoring
 from utilities import clear_all_stages as module
-from utilities.navigation import flush
+
 
 
 @pytest.fixture
@@ -24,7 +24,7 @@ def test_confirmed_clears_stages_only(scored_ui, monkeypatch):
     monkeypatch.setattr(module.QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
 
     ui.action_clear_all_stages.trigger()
-    flush(ui)
+    ui.navigation.flush()
 
     assert all(s is None for s in ui.scoring.stages())
     assert all(ui.scoring.source(i) is None for i in range(ui.numepo))
@@ -38,6 +38,6 @@ def test_declined_keeps_stages(scored_ui, monkeypatch):
     monkeypatch.setattr(module.QMessageBox, "question", lambda *a, **k: QMessageBox.No)
 
     ui.action_clear_all_stages.trigger()
-    flush(ui)
+    ui.navigation.flush()
 
     assert set(ui.scoring.stages()) == {"N2"}

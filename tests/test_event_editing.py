@@ -13,7 +13,7 @@ import ui.setup_ui as setup_ui_module
 from eeg.load_wrapper import load_wrapper
 from scoring_model.events import N_SLOTS
 from utilities.jumps import jump
-from utilities.navigation import goto
+
 
 
 def _file(ui):
@@ -47,7 +47,7 @@ def test_hotkey_action_toggles_epoch_and_writes_file(loaded_ui):
     ui = loaded_ui
     _clear_all_events(ui)
     length = ui.config[0]["Epoch_length_s"]
-    goto(ui, 2)
+    ui.navigation.goto(2)
     ui.action_F10.trigger()
     assert ui.events.spans(10) == [[2 * length, 3 * length]]
     assert _file_events(ui, 10) == [(2 * length, 3 * length, [3])]
@@ -58,9 +58,9 @@ def test_hotkey_action_toggles_epoch_and_writes_file(loaded_ui):
 def test_events_survive_reload(loaded_ui, wait_loaded):
     ui = loaded_ui
     _clear_all_events(ui)
-    goto(ui, 1)
+    ui.navigation.goto(1)
     ui.action_F3.trigger()
-    goto(ui, 4)
+    ui.navigation.goto(4)
     ui.action_F12.trigger()
     spans = {slot: ui.events.spans(slot) for slot in range(N_SLOTS)}
     load_wrapper(ui, "eeglab")
@@ -73,7 +73,7 @@ def test_artefact_edits_mark_and_unmark_exactly_the_covered_epochs(loaded_ui):
     ui = loaded_ui
     _clear_all_events(ui)
     ui.scoring.set_clean([7], 0)  # an unclean flag no event covers survives
-    goto(ui, 2)
+    ui.navigation.goto(2)
     ui.action_artefact.trigger()
     assert not ui.scoring.clean(2) and ui.scoring.clean(3) and not ui.scoring.clean(7)
     ui.action_artefact.trigger()
@@ -84,7 +84,7 @@ def test_artefact_edits_mark_and_unmark_exactly_the_covered_epochs(loaded_ui):
 def test_drawn_rectangle_is_clipped_to_the_displayed_range(loaded_ui):
     ui = loaded_ui
     _clear_all_events(ui)
-    goto(ui, 1)
+    ui.navigation.goto(1)
     lo = ui.times[1][0][0]
     _draw(ui, lo + 1, lo + 3)
     ui.action_F2.trigger()
@@ -100,10 +100,10 @@ def test_erase_in_drawn_rectangle_and_delete_in_epoch(loaded_ui):
     ui = loaded_ui
     _clear_all_events(ui)
     length = ui.config[0]["Epoch_length_s"]
-    goto(ui, 1)
+    ui.navigation.goto(1)
     ui.action_F1.trigger()
     ui.action_F4.trigger()
-    goto(ui, 2)
+    ui.navigation.goto(2)
     ui.action_F4.trigger()
     _draw(ui, length + 10, length + 20)
     rectangle_events.erase_events_in_rectangles(ui)
@@ -121,7 +121,7 @@ def test_relabel_and_drop_through_the_gui_step(loaded_ui):
     ui = loaded_ui
     _clear_all_events(ui)
     length = ui.config[0]["Epoch_length_s"]
-    goto(ui, 1)
+    ui.navigation.goto(1)
     ui.action_F1.trigger()
     ui.action_F2.trigger()
     click = length + 5
@@ -137,11 +137,11 @@ def test_hypnogram_markers_and_jump_follow_the_events(loaded_ui):
     ui = loaded_ui
     _clear_all_events(ui)
     assert ui.HypnogramWidget.event_items == []
-    goto(ui, 5)
+    ui.navigation.goto(5)
     ui.action_F3.trigger()
     ui.action_F7.trigger()
     assert len(ui.HypnogramWidget.event_items) == 2
-    goto(ui, 0)
+    ui.navigation.goto(0)
     jump(ui, "event")
     assert ui.this_epoch == 5
     ui.action_F3.trigger()

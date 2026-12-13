@@ -11,6 +11,8 @@ from scoring_model.formats import load_scoringhero
 
 # One entry per supported EEG file type: the file dialog filter and a loader
 # (filename_prefix -> (eeg_data, srate, channel_names, units)). Add a new type here.
+# Loaders are dumb per-file adapters; merging a multi-file pick into one Recording is
+# eeg.recording_import's job.
 Datatype = namedtuple("Datatype", "file_filter load")
 
 DATATYPES = {

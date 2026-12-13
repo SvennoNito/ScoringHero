@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 
 from signal_processing.compute_morlet_tf import compute_morlet_tf
+from signal_processing.tf_image import display_freqs, tf_image
 from utilities.clock_time_format import parse_start_time, format_clock_time
 from signal_processing.times_vector import epoch_window
 from .channelPill import ChannelPill
@@ -87,7 +88,7 @@ class TFWidget(QWidget):
         self.channel_pill.setParentItem(self.axes.getViewBox())
         self.axes.getViewBox().sigResized.connect(self.channel_pill.refresh)
 
-        # What the drawn image was last built from (see _render)
+        # What the drawn image was last built from (see update_tf)
         self._shown_key = None
         self._shown_power = self._shown_freqs = self._shown_norm = None
 
@@ -107,155 +108,85 @@ class TFWidget(QWidget):
         "Hours": {"format": "{:.3f} h", "div": 3600},
     }
 
-    _default_levels = {
-        "Raw Power": [-1, 3],
-        "L2-Normalized Power": [-1, 3],
-        "Z-Standardized Power": [-3, 3],
-        "dB (median baseline)": [0, 20],
-    }
+    # ------------------------------------------------------------------
+    def update_tf(self, eeg_data, times_and_indices, this_epoch, freqs, norm_stats,
+                  settings, tf_cache=None, offset_s=0.0):
+        """Compute Morlet power for this_epoch, turn it into an image and draw it.
 
-    def _render(self, eeg_data, times_and_indices, this_epoch, srate, freqs,
-                norm_median, norm_iqr, norm_rms, norm_median_linear=None, display_mode="Z-scored Power",
-                freq_scale="Logarithmic", freq_limits=None,
-                time_unit="Seconds", epoch_length=30, tf_channel_idx=0, channel_label="",
-                power_limits=None, show_ridge=False, recording_start_time="00:00", tf_cache=None,
-                offset_s=0.0):
-        """Compute Morlet power for this_epoch and update the ImageItem.
-
+        settings : TfSettings
+            Everything read from the configuration (signal_processing.tf_image).
+        norm_stats : TfNormStats
+            Night-wide per-frequency power statistics, on the `freqs` grid.
         tf_cache : dict or None
-            Per-epoch cache of the raw Morlet power (keyed by epoch index), owned by the
-            caller and cleared whenever a setting it depends on changes. A hit skips the
-            wavelet convolution; a miss computes it and stores the result. None disables
-            caching (always computes).
-
-        Parameters
-        ----------
-        display_mode : str
-            How to display the time-frequency power:
-            - "Raw Power": log10(power) as-is
-            - "Normalized Power": L2-normalized log10(power)
-            - "Z-scored Power": robust z-score using night-wide median/IQR
-        freq_scale : str
-            Frequency axis scale: "Logarithmic" or "Linear"
-        freq_limits : list or None
-            Frequency limits [min_hz, max_hz] to display. If None, use full range.
+            Per-epoch cache of the raw Morlet power, keyed by (epoch, offset) and owned
+            by the caller, cleared whenever a setting it depends on changes. A hit skips
+            the wavelet convolution; a miss computes it and stores it (scrolled windows
+            are computed but never stored). None disables caching.
         """
         epoch_times, epoch_indices, _ = epoch_window(times_and_indices, this_epoch, offset_s)
-
-        # --- generate frequency grid based on scale preference ----------
-        if freq_scale == "Logarithmic":
-            freqs_for_compute = freqs  # already geomspace (wavelet normalisation)
-            norm_med = norm_median
-            norm_iq = norm_iqr
-        else:
-            # Linear-spaced grid over the same range
-            freqs_for_compute = np.linspace(freqs[0], freqs[-1], len(freqs))
-            # Re-interpolate normalization stats onto the new linear grid
-            norm_med = np.interp(freqs_for_compute, freqs, norm_median)
-            norm_iq = np.interp(freqs_for_compute, freqs, norm_iqr)
-            norm_rms = np.interp(freqs_for_compute, freqs, norm_rms)
-            if norm_median_linear is not None:
-                norm_median_linear = np.interp(freqs_for_compute, freqs, norm_median_linear)
+        freqs_for_compute = display_freqs(freqs, settings.freq_scale)
 
         # --- compute power on the full extended epoch signal, reusing a cached
         # result for this epoch when the caller's cache still holds one. A scrolled
         # window (offset_s) is its own key, so continuous scrolling neither reads nor
         # overwrites the epoch's own entry ------------------------------------
-        cache_key = this_epoch if not offset_s else (this_epoch, round(offset_s, 3))
+        cache_key = (this_epoch, round(offset_s, 3))
         if tf_cache is not None and cache_key in tf_cache:
             power_ext = tf_cache[cache_key]
         else:
-            signal    = eeg_data[tf_channel_idx][epoch_indices].astype(np.float64)
-            # normalize = display_mode in ("L2-Normalized Power", "Z-Standardized Power")
-            normalize = display_mode in ("Z-Standardized Power")
-            power_ext = compute_morlet_tf(signal, srate, freqs_for_compute,
+            signal = eeg_data[settings.channel_index][epoch_indices].astype(np.float64)
+            normalize = settings.display_mode == "Z-Standardized Power"
+            power_ext = compute_morlet_tf(signal, settings.srate, freqs_for_compute,
                                           L2normalize=normalize)  # (n_freqs, n_ext)
             if tf_cache is not None and not offset_s:
                 tf_cache[cache_key] = power_ext
 
         # Nothing that the drawn image depends on changed: the panel is already right.
         # Redraws triggered by unrelated settings would otherwise redo the log10,
-        # normalisation and image upload of a full epoch every time.
-        shown = (this_epoch, offset_s, display_mode, freq_scale, tuple(freq_limits or ()),
-                 tuple(power_limits or ()), show_ridge, time_unit, epoch_length,
-                 channel_label, recording_start_time)
+        # normalisation and image upload of a full epoch every time. The arrays are
+        # compared by identity: their owner rebuilds them (never edits them in place)
+        # whenever a setting they depend on changes.
+        shown = (this_epoch, offset_s, settings)
         if (shown == self._shown_key and power_ext is self._shown_power
-                and freqs is self._shown_freqs and norm_median is self._shown_norm):
+                and freqs is self._shown_freqs and norm_stats.median is self._shown_norm):
             return
         self._shown_key, self._shown_power = shown, power_ext
-        self._shown_freqs, self._shown_norm = freqs, norm_median
+        self._shown_freqs, self._shown_norm = freqs, norm_stats.median
 
-        # --- log10 power (always, regardless of frequency axis scale) --
-        power_transformed = np.log10(np.maximum(power_ext, 1e-30))
-
-        # --- apply display mode normalization -------------------------
-        if display_mode == "Raw Power":
-            power_display = power_transformed
-
-        elif display_mode == "L2-Normalized Power":
-            power_display = power_transformed / norm_rms[:, np.newaxis]
-
-        elif display_mode == "Z-Standardized Power":
-            # robust z-score using night-wide log-power median/IQR per frequency
-            power_display = (power_transformed - norm_med[:, np.newaxis]) / norm_iq[:, np.newaxis]
-
-        elif display_mode == "dB (median baseline)":
-            # dB relative to median baseline: 10 * log10(power / baseline)
-            # = 10 * (log10(power) - log10(baseline))
-            baseline_log = np.log10(np.maximum(norm_median_linear, 1e-30))
-            power_display = 10 * (power_transformed - baseline_log[:, np.newaxis])
-
-        else:
-            power_display = power_transformed
-
-        # --- resolve color levels (from config or default per display mode) ---
-        if power_limits and display_mode in power_limits:
-            levels = list(power_limits[display_mode])
-        else:
-            levels = list(self._default_levels.get(display_mode, [-1, 3]))
-
-        # --- filter to frequency limits if specified -------------------
-        if freq_limits is not None:
-            freq_min, freq_max = freq_limits
-            mask = (freqs_for_compute >= freq_min) & (freqs_for_compute <= freq_max)
-            freqs_filtered = freqs_for_compute[mask]
-            power_display = power_display[mask, :]
-        else:
-            freqs_filtered = freqs_for_compute
+        image, freqs_filtered, levels = tf_image(power_ext, freqs, settings, norm_stats)
 
         # --- ridge: frequency index of max power at each time sample -----
-        n_times = power_display.shape[1]
-        if show_ridge:
-            ridge_indices = np.argmax(power_display, axis=0).astype(float)
+        n_times = image.shape[0]
+        if settings.show_ridge:
+            ridge_indices = np.argmax(image, axis=1).astype(float)
             self._ridge_line.setData(x=np.arange(n_times), y=ridge_indices + 0.5)
             self._ridge_line.setVisible(True)
         else:
             self._ridge_line.setVisible(False)
 
         # --- update ImageItem (col-major: first axis = x = time) ------
-        # Transpose so shape becomes (n_ext, n_freqs): x=time, y=freq.
-        self.img.setImage(power_display.T)
+        self.img.setImage(image)
         self.img.setLevels(levels)
-        self.channel_pill.set_name(channel_label)
+        self.channel_pill.set_name(settings.channel_label)
 
         # --- axis ticks -----------------------------------------------
         n_freqs = len(freqs_filtered)
 
         # Time axis: same tick positions and labels as the main signal panel
         t_start, t_end = epoch_times[0], epoch_times[-1]
-        tick_step = epoch_length / 5
+        tick_step = settings.epoch_length / 5
         # Only ticks inside the window: starting the grid at 0 made late epochs cost more.
         tick_seconds = np.round(np.arange(np.ceil(t_start / tick_step) * tick_step,
                                           t_end, tick_step), 1)
         time_ticks = []
-        if time_unit == "Clock Time":
-            start_s = parse_start_time(recording_start_time)
+        if settings.time_unit == "Clock Time":
+            start_s = parse_start_time(settings.recording_start_time)
             for t in tick_seconds:
                 if t_start <= t <= t_end:
                     pos = (t - t_start) / (t_end - t_start) * n_times
                     time_ticks.append((int(pos), format_clock_time(start_s + t)))
         else:
-            unit_fmt = self._x_unit_format[time_unit]
+            unit_fmt = self._x_unit_format[settings.time_unit]
             for t in tick_seconds:
                 if t_start <= t <= t_end:
                     pos = (t - t_start) / (t_end - t_start) * n_times
@@ -266,15 +197,15 @@ class TFWidget(QWidget):
             self._freqs_filtered is None
             or len(freqs_filtered) != len(self._freqs_filtered)
             or not np.array_equal(freqs_filtered, self._freqs_filtered)
-            or self._freq_scale != freq_scale
+            or self._freq_scale != settings.freq_scale
             or self._prev_n_times != n_times
         )
-        self._freq_scale = freq_scale
+        self._freq_scale = settings.freq_scale
         self._freqs_filtered = freqs_filtered
         self._prev_n_times = n_times
 
         if freqs_changed:
-            self._update_freq_decorations(freqs_filtered, freq_scale, n_times, n_freqs)
+            self._update_freq_decorations(freqs_filtered, settings.freq_scale, n_times, n_freqs)
 
         # --- internal colorbar -------------------------------------------
         cbar_width = max(1, int(n_times * 0.012))
@@ -327,19 +258,6 @@ class TFWidget(QWidget):
         self.axes.getAxis("left").setTicks([freq_ticks])
         self.axes.setXRange(0, n_times, padding=0)
         self.axes.setYRange(0, n_freqs, padding=0)
-
-    # ------------------------------------------------------------------
-    def update_tf(self, eeg_data, times_and_indices, this_epoch, srate, freqs,
-                  norm_median, norm_iqr, norm_rms, norm_median_linear=None, display_mode="Z-scored Power",
-                  freq_scale="Logarithmic", freq_limits=None,
-                  time_unit="Seconds", epoch_length=30, tf_channel_idx=0, channel_label="",
-                  power_limits=None, show_ridge=False, recording_start_time="00:00", tf_cache=None,
-                  offset_s=0.0):
-        """Update the TF panel for the displayed epoch (called from utilities.display)."""
-        self._render(eeg_data, times_and_indices, this_epoch, srate, freqs,
-                     norm_median, norm_iqr, norm_rms, norm_median_linear, display_mode, freq_scale, freq_limits,
-                     time_unit, epoch_length, tf_channel_idx, channel_label, power_limits, show_ridge,
-                     recording_start_time, tf_cache, offset_s)
 
     def update_levels_only(self, levels):
         """Fast-path for colorbar limit changes: no Morlet recompute."""

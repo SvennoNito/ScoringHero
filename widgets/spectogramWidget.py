@@ -7,6 +7,19 @@ from .channelPill import ChannelPill
 from utilities.clock_time_format import parse_start_time, format_clock_time
 from .colorbar_gradient import set_colorbar_gradient
 
+SLOPE_COLOR = (255, 0, 255)  # magenta: aperiodic slope curve over the spectrogram
+
+
+def _scaled_into(values, low, high):
+    """[min max] scaling of a curve into the [low high] row range of the image."""
+    finite = values[np.isfinite(values)]
+    if finite.size == 0:
+        return np.full_like(values, (low + high) / 2)
+    span = finite.max() - finite.min()
+    if span <= 0:
+        return np.full_like(values, (low + high) / 2)
+    return low + (high - low) * (values - finite.min()) / span
+
 
 class SpectogramWidget(QtWidgets.QWidget):
     def __init__(self, centralWidget, app_path):
@@ -30,11 +43,12 @@ class SpectogramWidget(QtWidgets.QWidget):
         self._cbar_max_label.setZValue(11)
         self._cbar_img = None
 
-    def draw_spectogram(self, power, freqs, freqsOI, config):
+    def draw_spectogram(self, power, freqs, freqsOI, config, slope=None):
         power = np.log10(power)[:, freqsOI]
         freqs = freqs[freqsOI]
         times = np.arange(0, power.shape[0]) * config[0]["Epoch_length_s"] / 60 / 60
         self._times = times
+        self._slope = slope
         levels = config[0].get("Spectrogram_power_limits", [-1, 3])
 
         # https://github.com/epeters13/pyqtspecgram/blob/main/src/pyqtspecgram/pyqtspecgram.py
@@ -109,6 +123,23 @@ class SpectogramWidget(QtWidgets.QWidget):
             pos=1 - 0.5, angle=90, pen=pg.mkPen(color="w", width=1.8)
         )
         self.axes.addItem(self.epoch_indicator_line)
+
+        # Aperiodic slope per epoch, [min max] scaled into the middle of the frequency axis
+        self._draw_slope(slope, power.shape[0], len(freqs))
+
+    def _draw_slope(self, slope, n_times, n_freqs):
+        """Magenta curve of the aperiodic slope (FLAT, 2-24 Hz) over the spectrogram:
+        lower means a steeper background, as in deep sleep."""
+        if slope is None or len(slope) != n_times:
+            return
+        slope = np.asarray(slope, dtype=float)
+        if np.all(np.isnan(slope)):
+            return
+        y = _scaled_into(slope, n_freqs * 0.1, n_freqs * 0.9)
+        item = pg.PlotDataItem(np.arange(n_times) + 0.5, y,
+                               pen=pg.mkPen(color=SLOPE_COLOR, width=1), connect="finite")
+        item.setZValue(5)
+        self.axes.addItem(item)
 
     def adjust_time_axis(self, config, times):
         # xticks

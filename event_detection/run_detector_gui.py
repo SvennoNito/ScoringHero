@@ -4,8 +4,6 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog
 
 from event_detection.run_detector import DetectorUnavailable, run_detector
-from utilities.navigation import paint
-
 
 def run_event_detector(ui, spec, settings):
     """Run `spec` on the chosen channel with a progress dialog, add the events to the
@@ -35,7 +33,7 @@ def run_event_detector(ui, spec, settings):
         progress.setLabelText(f"Done — {len(events_sec)} {spec.noun}(s) detected.")
         QApplication.processEvents()
 
-        paint(ui)
+        ui.navigation.paint()
 
         QTimer.singleShot(1500, progress.close)
         return True

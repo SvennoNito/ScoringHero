@@ -1,44 +1,21 @@
-from scipy.signal import welch
-from scipy.ndimage import uniform_filter1d
-import numpy as np
-
-from signal_processing.trim_power import trim_power
-from signal_processing.min_max_scale import min_max_scale
-
+from signal_processing.periodogram import periodogram_display
+from signal_processing.welch_psd import welch_psd
 
 def compute_periodogram(ui, data, times):
 
-    # Compute power
-    freqs, power = welch(
-        data,
-        fs=ui.config[0]["Sampling_rate_hz"],
-        window="hann",
-        nperseg=min(len(data), 2 * ui.config[0]["Sampling_rate_hz"]),
-        detrend="constant",
-        return_onesided=True,
-        scaling="density",
-        average="mean",
-    )
+    # Compute power (half-overlapping Hann segments of up to 2 s, as scipy's welch
+    # defaults do, over the whole selection when it is shorter than that)
+    srate = ui.config[0]["Sampling_rate_hz"]
+    freqs, power = welch_psd(data, srate, min(len(data), 2 * srate))
 
-    # Trim to frequencies of interest
-    power, freqs = trim_power(
+    # Trim to the frequencies of interest and apply the display mode
+    freqs, power = periodogram_display(
         power,
         freqs,
         ui.config[0]["Periodogram_limit_hz"][0],
         ui.config[0]["Periodogram_limit_hz"][1],
+        ui.config[0].get("Periodogram_display_mode", "1/f Removed"),
     )
-
-    # Apply display mode
-    display_mode = ui.config[0].get("Periodogram_display_mode", "1/f Removed")
-    if display_mode == "1/f Removed":
-        power_smooth = uniform_filter1d(power, size=20)
-        power = power / power_smooth
-        power = min_max_scale(power)
-    elif display_mode == "dB":
-        power = 10 * np.log10(np.maximum(power, 1e-30))
-        power = min_max_scale(power)
-    else:  # Raw Power
-        power = min_max_scale(power)
 
     # Also store selected data in ui
     ui.PaintEventWidget.selected_data = (data, times)

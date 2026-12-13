@@ -1,7 +1,5 @@
 from PySide6.QtWidgets import QMessageBox
 
-from .navigation import paint
-
 
 def clear_all_stages(ui):
     """Unscore every epoch of the primary scoring after confirmation. Events and the
@@ -21,7 +19,5 @@ def clear_all_stages(ui):
     if answer != QMessageBox.Yes:
         return
 
-    ui.scoring.set(range(len(ui.scoring)), None)
-    ui.HypnogramWidget.update_hypnogram(ui)
-    ui.save_scoring()
-    paint(ui)
+    # No navigation afterwards: clearing everything leaves the displayed epoch alone.
+    ui.edit_scoring(lambda scoring: scoring.set(range(len(scoring)), None))

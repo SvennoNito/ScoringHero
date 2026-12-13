@@ -8,8 +8,7 @@ from signal_processing.compute_epoch_periodogram import compute_epoch_periodogra
 from signal_processing.times_vector import times_vector
 from signal_processing.freqs_of_interest import freqs_of_interest
 from utilities.apply_tf_visibility import apply_tf_visibility
-from utilities.navigation import reset as reset_navigation
-
+from utilities.epoch_status import status_bar_state
 
 def apply_changes(config_parameter_name, ui, channels_changed=False):
     """Apply changed general settings (config_parameter_name: changed keys of
@@ -36,13 +35,13 @@ def apply_changes(config_parameter_name, ui, channels_changed=False):
         or ("Extension_epoch_s" in config_parameter_name)
     ):
         times_vector(ui)
-        reset_navigation(ui)  # the epoch grid changed: back to the first epoch
+        ui.navigation.reset()  # the epoch grid changed: back to the first epoch
 
     # Fast-path for colorbar limit changes: no Morlet recompute, no reslice
     if config_parameter_name == ["Wavelet_power_limits"] and not channels_changed:
         power_limits = ui.config[0].get("Wavelet_power_limits", None)
         if power_limits:
-            display_mode = ui.config[0].get("Wavelet_display_mode", "Z-scored Power")
+            display_mode = ui.config[0].get("Wavelet_display_mode", "dB (median baseline)")
             if display_mode in power_limits:
                 ui.TFWidget.update_levels_only(power_limits[display_mode])
         save_configuration(ui)
@@ -55,9 +54,11 @@ def _finish_changes(config_parameter_name, ui):
     """Display-only general settings that need no rebuild or recompute."""
     if "Spectogram_limit_hz" in config_parameter_name:
         ui.freqsOI = freqs_of_interest(ui.freqs, ui.config)
-        ui.SpectogramWidget.draw_spectogram(ui.power, ui.freqs, ui.freqsOI, ui.config)
+        ui.SpectogramWidget.draw_spectogram(ui.power, ui.freqs, ui.freqsOI, ui.config,
+                                            getattr(ui, "slope", None))
     elif "Spectrogram_colormap" in config_parameter_name:
-        ui.SpectogramWidget.draw_spectogram(ui.power, ui.freqs, ui.freqsOI, ui.config)
+        ui.SpectogramWidget.draw_spectogram(ui.power, ui.freqs, ui.freqsOI, ui.config,
+                                            getattr(ui, "slope", None))
 
     if "Spectrogram_power_limits" in config_parameter_name:
         # Fast-path: only update colorbar levels, don't redraw spectrogram
@@ -81,7 +82,7 @@ def _finish_changes(config_parameter_name, ui):
         or "Recording_start_time" in config_parameter_name
     ):
         ui.SpectogramWidget.update_time_axis_only(ui.config)
-        ui.HypnogramWidget.update_time_axis(ui)
+        ui.HypnogramWidget.update_time_axis(ui.config[0])
 
     if any(key in config_parameter_name for key in ("Recording_start_time", "Show_stage_badge", "Stage_badge_size")):
-        ui.StatusReadout.update(ui)
+        ui.StatusReadout.update(status_bar_state(ui))

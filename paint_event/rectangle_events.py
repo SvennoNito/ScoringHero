@@ -3,17 +3,15 @@ here; Events and the main window's GUI step (`edit_events`) only see plain secon
 
 from .convert_to_seconds import convert_to_seconds
 from .order_by_time import order_by_time
-from utilities.navigation import view_epoch, visible_span
-
 
 def event_hotkey(slot, ui):
     """Event slot hotkey: add the drawn rectangles (clipped to the displayed range) to the
     slot, or toggle the whole current epoch if none is drawn."""
     corners, _ = convert_to_seconds(ui, ui.PaintEventWidget.stored_corners)
     if not corners:
-        ui.edit_events(lambda events: events.toggle_epoch(slot, int(view_epoch(ui))))
+        ui.edit_events(lambda events: events.toggle_epoch(slot, int(ui.navigation.middle_epoch())))
     else:
-        first, last = visible_span(ui)
+        first, last = ui.navigation.visible_span()
         spans = [(max(c[0].x(), first), min(c[1].x(), last)) for c in corners]
         ui.edit_events(lambda events: events.add(slot, spans))
     _reset_rectangles(ui)

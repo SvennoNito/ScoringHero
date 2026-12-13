@@ -3,8 +3,8 @@ slot). Seam: `ui.SignalWidget.event_boxes`, the pyqtgraph region items drawn for
 displayed epoch's events."""
 
 from scoring_model.events import N_SLOTS
-from utilities.navigation import visible_span
-from utilities.navigation import SETTINGS, flush, goto, paint
+
+from utilities.navigation import SETTINGS
 
 
 def _clear_all_events(ui):
@@ -13,9 +13,9 @@ def _clear_all_events(ui):
 
 
 def _goto(ui, epoch):
-    goto(ui, epoch)
-    paint(ui)
-    flush(ui)
+    ui.navigation.goto(epoch)
+    ui.navigation.paint()
+    ui.navigation.flush()
 
 
 def _visible_regions(ui):
@@ -35,7 +35,7 @@ def _expected_regions(ui):
     both sides (see utilities.navigation.visible_span)."""
     return sorted(
         (ui.events.colour(slot), (float(start), float(end)))
-        for slot, start, end in ui.events.events_in_range(*visible_span(ui))
+        for slot, start, end in ui.events.events_in_range(*ui.navigation.visible_span())
     )
 
 
@@ -99,6 +99,6 @@ def test_a_settings_repaint_keeps_regions_visible(loaded_ui):
     _goto(ui, 0)
     assert _visible_regions(ui) == _expected_regions(ui) == [((255, 255, 102, 100), (5.0, 10.0))]
 
-    paint(ui, SETTINGS)
-    flush(ui)
+    ui.navigation.paint(SETTINGS)
+    ui.navigation.flush()
     assert _visible_regions(ui) == _expected_regions(ui)

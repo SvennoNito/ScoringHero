@@ -2,7 +2,7 @@ import os
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from .displayed_signal import settings_changed
-from .load_wrapper import load_single
+from .recording_import import load_single
 from .datatypes import DATATYPES
 from .resample import resample_to_rate
 from utilities.busy_indicator import run_busy

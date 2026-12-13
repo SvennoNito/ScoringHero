@@ -1,5 +1,5 @@
 from .rectangle_events import drop_or_relabel
-
+from utilities.hypnogram_data import hypnogram_data
 
 def drop_clicked_rectangle(ui, converted_corners, rectangle_sizes):
     if rectangle_sizes[-1][0] < 0.1 or rectangle_sizes[-1][1] < 0.1:
@@ -28,6 +28,6 @@ def drop_clicked_rectangle(ui, converted_corners, rectangle_sizes):
         converted_corners.pop(-1)
 
         # Update Hypnogram
-        ui.HypnogramWidget.draw_hypnogram(ui)
+        ui.HypnogramWidget.draw_hypnogram(hypnogram_data(ui))
 
     return ui.PaintEventWidget.stored_corners, converted_corners, rectangle_sizes

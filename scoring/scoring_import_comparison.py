@@ -4,7 +4,8 @@ from PySide6.QtWidgets import (
 )
 
 from scoring_model.formats import FORMATS
-from utilities.epoch_status import comparison_display_name
+from utilities.epoch_status import comparison_display_name, status_bar_state
+from utilities.hypnogram_data import hypnogram_data
 from widgets.resolveDialog import resolve_loaded
 
 class _FormatDialog(QDialog):
@@ -74,8 +75,8 @@ def scoring_import_comparison(ui):
     ui.action_comparison_stats.setEnabled(True)
     ui.tool_nextdisagreement.setEnabled(True)
 
-    ui.HypnogramWidget.draw_hypnogram(ui)
-    ui.StatusReadout.update(ui)
+    ui.HypnogramWidget.draw_hypnogram(hypnogram_data(ui))
+    ui.StatusReadout.update(status_bar_state(ui))
 
 
 def clear_comparison(ui):
@@ -91,5 +92,5 @@ def clear_comparison(ui):
 
 def remove_comparison_scoring(ui):
     clear_comparison(ui)
-    ui.HypnogramWidget.draw_hypnogram(ui)
-    ui.StatusReadout.update(ui)
+    ui.HypnogramWidget.draw_hypnogram(hypnogram_data(ui))
+    ui.StatusReadout.update(status_bar_state(ui))

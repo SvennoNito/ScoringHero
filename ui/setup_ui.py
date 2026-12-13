@@ -3,6 +3,7 @@ from PySide6.QtCore import QRect, QMetaObject
 from PySide6.QtWidgets import (
     QWidget,
     QGridLayout,
+    QHBoxLayout,
     QMenuBar,
     QMenu,
     QMessageBox,
@@ -10,8 +11,17 @@ from PySide6.QtWidgets import (
     )
 
 from .navigation_bar import setup_navigation_bar
+from .layout import (
+    GRID_COLUMNS,
+    NAVIGATION_SLIDER_ROW,
+    NAVIGATION_SLIDER_ROWSPAN,
+    SIGNAL_PANEL_ROW,
+    SIGNAL_PANEL_ROWSPAN_TF_VISIBLE,
+    TF_PANEL_ROW,
+    TF_PANEL_ROWSPAN,
+)
 from style.icons import icon
-from utilities.navigation import goto
+
 from widgets import *
 from utilities.score_stage import score_stage
 from utilities.clear_all_stages import clear_all_stages
@@ -46,7 +56,7 @@ from paint_event.rectangle_events import event_hotkey, erase_events_in_rectangle
 from scoring_model.events import N_SLOTS
 from export.export_sleep_report import export_sleep_report
 from eeg.import_brainvision_markers import import_brainvision_markers
-from utilities.navigation import rebase, scroll, offset
+
 from utilities.wheel_scaling import install_wheel_scaling
 from functools import partial
 
@@ -69,7 +79,7 @@ def setup_ui(ui, MainWindow):
     ui.SpectogramWidget = SpectogramWidget(ui.centralwidget, ui.app_path)
     ui.HypnogramWidget = HypnogramWidget(ui.centralwidget)
     ui.HypnogramSlider = HypnogramSlider(ui.centralwidget)
-    ui.NavigationSlider = NavigationSlider(ui.centralwidget)
+    ui.NavigationBar = NavigationBar(ui.centralwidget)
     ui.RectanglePower = RectanglePower(ui.centralwidget)
     ui.PaintEventWidget = PaintEventWidget()
     ui.TFWidget = TFWidget(ui.centralwidget, ui.app_path)
@@ -84,19 +94,21 @@ def setup_ui(ui, MainWindow):
     ui.HypnogramSlider.slider.valueChanged.connect(
         lambda value, ui=ui: move_swa_slider(value, ui)
     )
-    ui.NavigationSlider.offsetChanged.connect(lambda seconds, ui=ui: scroll(ui, seconds))
-    ui.NavigationSlider.released.connect(lambda ui=ui: _recentre_navigation_slider(ui))
+    ui.NavigationBar.positionChanged.connect(lambda seconds, ui=ui: ui.navigation.go_to_time(seconds))
     ui.PaintEventWidget.changesMade.connect(lambda ui=ui: paint_event_handler(ui))
+    _enable_signal_panning(ui)
     install_wheel_scaling(ui)
 
-    # Layout
-    # Rows 10-76  (67 rows): main EEG signal panel
-    layout.addWidget(ui.SignalWidget.axes, 10, 0, 67, 101)
-    layout.addWidget(ui.PaintEventWidget, 10, 0, 67, 101)
-    # Row 77: continuous navigation slider under the signal panel
-    layout.addWidget(ui.NavigationSlider, 77, 0, 1, 101)
-    # Rows 78-94  (17 rows): time-frequency panel
-    layout.addWidget(ui.TFWidget.graphics, 78, 0, 17, 101)
+    # Layout (row spans defined in ui/layout.py)
+    layout.addWidget(ui.SignalWidget.axes, SIGNAL_PANEL_ROW, 0, SIGNAL_PANEL_ROWSPAN_TF_VISIBLE, GRID_COLUMNS)
+    layout.addWidget(ui.PaintEventWidget, SIGNAL_PANEL_ROW, 0, SIGNAL_PANEL_ROWSPAN_TF_VISIBLE, GRID_COLUMNS)
+    # Navigation bar under the signal panel, half as wide as the plotted area
+    # and centred on it (one row taken from the wavelet panel)
+    layout.addWidget(
+        _navigation_bar_row(ui), NAVIGATION_SLIDER_ROW, 0, NAVIGATION_SLIDER_ROWSPAN, GRID_COLUMNS
+    )
+    # Time-frequency panel
+    layout.addWidget(ui.TFWidget.graphics, TF_PANEL_ROW, 0, TF_PANEL_ROWSPAN, GRID_COLUMNS)
     # Rows 0-9: top panels (unchanged)
     layout.addWidget(ui.SpectogramWidget.graphics, 0, 0, 10, 56)
     layout.addWidget(ui.HypnogramWidget.axes, 0, 56, 10, 30)
@@ -113,7 +125,7 @@ def setup_ui(ui, MainWindow):
         save_configuration(ui)
 
     ui.StatusReadout.stage_badge.positionChosen.connect(save_badge_position)
-    ui.EpochCounter.epochChosen.connect(lambda number, ui=ui: goto(ui, number - 1))
+    ui.EpochCounter.epochChosen.connect(lambda number, ui=ui: ui.navigation.goto(number - 1))
     ui.EpochCounter.editingDone.connect(ui.SignalWidget.axes.setFocus)
 
 
@@ -638,10 +650,46 @@ def setup_ui(ui, MainWindow):
 
 
 
-def _recentre_navigation_slider(ui):
-    """Slider released: keep the view, bring the handle back towards the middle."""
-    rebase(ui)
-    ui.NavigationSlider.show_offset(offset(ui))
+def _enable_signal_panning(ui):
+    """[Shift] over the signal panel: hand cursor, left-drag moves the view left and
+    right (the same view the navigation bar and [Shift]+arrows move)."""
+    def seconds_per_pixel():
+        box = ui.SignalWidget.axes.getViewBox()
+        width = box.sceneBoundingRect().width()
+        first, last = ui.navigation.visible_span()
+        return (last - first) / width if width else 0.0
+
+    ui.PaintEventWidget.pan_hooks = (
+        lambda: ui.navigation.offset,
+        seconds_per_pixel,
+        lambda seconds: ui.navigation.scroll(seconds),
+        lambda: ui.navigation.rebase(),  # released: fold whole epochs into the displayed epoch
+    )
+
+
+def _navigation_bar_row(ui):
+    """The navigation bar in a row of its own: as wide as the plotted area of the
+    signal panel and left-aligned with its y axis (the axis width changes with the
+    tick labels)."""
+    row = QWidget(ui.centralwidget)
+    box = QHBoxLayout(row)
+    box.setContentsMargins(0, 0, 0, 0)
+    box.addWidget(ui.NavigationBar)
+    box.addStretch(1)
+    plot = ui.SignalWidget.axes
+
+    def align():
+        area = plot.getViewBox().sceneBoundingRect()
+        width = max(1, int(round(area.width())))
+        left = int(round(area.left()))
+        box.setContentsMargins(max(0, left), 0, 0, 0)
+        ui.NavigationBar.setFixedWidth(width)
+
+    plot.getViewBox().sigResized.connect(lambda *_: align())
+    align()
+    row.raise_()  # the signal panel grows a few pixels past its cell and would cover it
+    ui.NavigationBarRow = row
+    return row
 
 
 def _delete_all_events(ui):

@@ -8,7 +8,6 @@ import widgets.tfWidget as tf_widget_module
 from config.apply_changes import apply_changes
 from eeg.displayed_signal import settings_changed
 from eeg.load_wrapper import load_wrapper
-from utilities.navigation import flush, goto, nav
 from utilities.tf_config_helper import call_tf_widget
 
 
@@ -27,13 +26,13 @@ def _count_calls(monkeypatch):
 
 def test_revisiting_an_epoch_reuses_the_cached_image_without_recomputing(loaded_ui, monkeypatch):
     ui = loaded_ui
-    goto(ui, 0)
+    ui.navigation.goto(0)
     call_tf_widget(ui, ui.this_epoch, 0.0)  # settle epoch 0 under boot's fresh cache before counting
 
     def step(direction):
         """Navigate and paint now: navigation defers the TF panel to an idle timer."""
-        goto(ui, ui.this_epoch + direction)
-        flush(ui)
+        ui.navigation.goto(ui.this_epoch + direction)
+        ui.navigation.flush()
 
     calls = _count_calls(monkeypatch)
     step(1)  # epoch 1: first visit, computes
@@ -50,7 +49,7 @@ def test_revisiting_an_epoch_reuses_the_cached_image_without_recomputing(loaded_
 
 def test_changing_a_time_frequency_setting_matches_a_fresh_compute(loaded_ui):
     ui = loaded_ui
-    goto(ui, 3)
+    ui.navigation.goto(3)
     call_tf_widget(ui, ui.this_epoch, 0.0)  # seed the cache for epoch 3 under the current frequency scale
 
     other_scale = "Linear" if ui.config[0]["Wavelet_frequency_scale"] == "Logarithmic" else "Logarithmic"
@@ -66,7 +65,7 @@ def test_changing_a_time_frequency_setting_matches_a_fresh_compute(loaded_ui):
 
 def test_changing_the_displayed_channels_own_settings_matches_a_fresh_compute(loaded_ui):
     ui = loaded_ui
-    goto(ui, 3)
+    ui.navigation.goto(3)
     call_tf_widget(ui, ui.this_epoch, 0.0)  # seed the cache for epoch 3
 
     wavelet_channel = ui.config[0]["Wavelet_channel"]
@@ -83,7 +82,7 @@ def test_changing_the_displayed_channels_own_settings_matches_a_fresh_compute(lo
 
 def test_changing_an_unrelated_channels_settings_keeps_the_cache(loaded_ui, monkeypatch):
     ui = loaded_ui
-    goto(ui, 3)
+    ui.navigation.goto(3)
     call_tf_widget(ui, ui.this_epoch, 0.0)
 
     wavelet_channel = ui.config[0]["Wavelet_channel"]
@@ -99,13 +98,13 @@ def test_changing_an_unrelated_channels_settings_keeps_the_cache(loaded_ui, monk
 
 def test_loading_another_recording_clears_the_cache(loaded_ui, wait_loaded, monkeypatch):
     ui = loaded_ui
-    goto(ui, 3)
+    ui.navigation.goto(3)
     call_tf_widget(ui, ui.this_epoch, 0.0)  # cache epoch 3 before reloading
 
     load_wrapper(ui, "eeglab")
     wait_loaded(ui)
 
     calls = _count_calls(monkeypatch)
-    goto(ui, 3)
+    ui.navigation.goto(3)
     call_tf_widget(ui, ui.this_epoch, 0.0)
     assert len(calls) == 1  # the new recording's cache holds nothing for epoch 3

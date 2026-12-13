@@ -13,7 +13,7 @@ view may go lives here, once:
 
 It is also the only trigger of a repaint. Requests are coalesced: the cheap panels are
 painted once per event-loop drain (so key presses arriving faster than a paint collapse
-into one), the expensive ones once navigation has stood still for SETTLE_MS. `flush`
+into one), the expensive ones once navigation has stood still for SETTLE_MS. `Navigation.flush`
 paints what is still pending right now, for tests, screenshots and video scenes.
 """
 
@@ -84,16 +84,32 @@ class Navigation:
         if seconds == self._offset:
             return False
         self._offset = seconds
+        self._show_position()
         self.paint()
         return True
 
     def nudge(self, seconds):
-        """Shift+Arrow: move the view by `seconds` and keep the slider around its middle."""
+        """Shift+Arrow: move the view by `seconds` and keep the displayed epoch the one
+        the panel shows."""
         if self.scroll(self._offset + seconds):
             self.rebase()
-            self._show_offset()
+            self._show_position()
             return True
         return False
+
+    def go_to_time(self, start_s):
+        """Navigation bar: show the window starting at `start_s` seconds into the
+        recording. True when the view moved."""
+        epoch_length = self._epoch_length()
+        start = max(0.0, min(float(start_s), self._last() * epoch_length))
+        epoch = self._clamp(int(start // epoch_length))
+        offset = start - epoch * epoch_length
+        if epoch == self._epoch and offset == self._offset:
+            return False
+        self._epoch, self._offset = epoch, offset
+        self._show_position()
+        self.paint()
+        return True
 
     def rebase(self):
         """Fold whole epochs of the offset into the displayed epoch. The signal keeps its
@@ -129,19 +145,13 @@ class Navigation:
             self.goto(self._epoch + direction)
 
     def reset(self):
-        """New recording: first epoch, no scrolling, slider in the middle and scaled to
-        the epoch length (which the configuration only knows once the recording is read)."""
+        """New recording: first epoch, no scrolling, the navigation bar scaled to the
+        recording (whose length the configuration only knows once the recording is read)."""
         self._epoch = 0
         self._offset = 0.0
         self._full_signal = False
         self._parts = set()
-        slider = getattr(self._ui, "NavigationSlider", None)
-        if slider is None:
-            return
-        config = getattr(self._ui, "config", None)
-        if config is not None:
-            slider.set_epoch_length(config[0]["Epoch_length_s"])
-        slider.show_offset(0.0)
+        self._show_position()
 
     # -- painting ---------------------------------------------------------------
     def paint(self, scope=EPOCH, parts=()):
@@ -233,70 +243,17 @@ class Navigation:
 
     def _set_offset(self, seconds):
         self._offset = seconds
-        self._show_offset()
+        self._show_position()
 
-    def _show_offset(self):
-        slider = getattr(self._ui, "NavigationSlider", None)
-        if slider is not None:
-            slider.show_offset(self._offset)
-
-
-def nav(ui):
-    """The window's Navigation, made on first use."""
-    navigation = getattr(ui, "navigation", None)
-    if navigation is None:
-        navigation = Navigation(ui)
-        ui.navigation = navigation
-    return navigation
-
-
-def goto(ui, epoch):
-    return nav(ui).goto(epoch)
-
-
-def scroll(ui, seconds):
-    return nav(ui).scroll(seconds)
-
-
-def nudge(ui, seconds):
-    return nav(ui).nudge(seconds)
-
-
-def rebase(ui):
-    nav(ui).rebase()
-
-
-def snap(ui):
-    return nav(ui).snap()
-
-
-def arrow_key(ui, direction, shift=False):
-    nav(ui).arrow_key(direction, shift)
-
-
-def reset(ui):
-    nav(ui).reset()
-
-
-def paint(ui, scope=EPOCH, parts=()):
-    nav(ui).paint(scope, parts)
-
-
-def flush(ui):
-    nav(ui).flush()
-
-
-def offset(ui):
-    return nav(ui).offset
-
-
-def view_window(ui):
-    return nav(ui).view_window()
-
-
-def visible_span(ui):
-    return nav(ui).visible_span()
-
-
-def view_epoch(ui):
-    return nav(ui).middle_epoch()
+    def _show_position(self):
+        """Keep the navigation bar on the displayed window: its handle is the window,
+        its range the part of the recording that is not displayed."""
+        slider = getattr(self._ui, "NavigationBar", None)
+        if slider is None or getattr(self._ui, "config", None) is None:
+            return  # before a recording is read there is nothing to scroll through
+        if getattr(self._ui, "times", None) is None:
+            return
+        epoch_length = self._epoch_length()
+        first, last = self.visible_span()
+        slider.set_span((self._last() + 1) * epoch_length, last - first)
+        slider.show_position(self._epoch * epoch_length + self._offset)

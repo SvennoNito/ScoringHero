@@ -81,9 +81,9 @@ _Avoid_: widget, plot, view
 An image (PNG, JPEG, TIFF, BMP, WEBP) or vector file (SVG, PDF) of the whole main window or of one visible panel, saved from the Utilities menu. Not the scoring export.
 _Avoid_: snapshot, figure export
 
-**Navigation slider**:
-The horizontal slider under the signal panel; drags the displayed window continuously through the recording (up to one epoch length per drag; [Shift] + arrow key does the same in one-second steps). Released, it folds whole epochs into the displayed epoch and the handle returns towards its middle, without moving the signal.
-_Avoid_: scroll bar, time slider
+**Navigation bar**:
+The scroll bar under the signal panel: its range is the whole recording, its handle is the displayed window, and its value is the first displayed second. Dragging it scrolls the view continuously (left end: the first epoch, right end: the last); [Shift] + arrow key does the same in one-second steps, [Shift] + drag on the signal panel does it with the hand cursor.
+_Avoid_: navigation slider, time slider
 
 **View offset**:
 How far the signal panel is scrolled away from the epoch-aligned window, in seconds. Arrow keys and stage keys snap it back to zero before they navigate or score; the epoch counter, stage badge and epoch indicators follow the epoch in the middle of the panel while it is not zero.
@@ -94,7 +94,7 @@ The clock in the right corner of the menu bar counting how long the open recordi
 _Avoid_: timer, stopwatch
 
 **Aperiodic slope**:
-The slope of the aperiodic (1/f) background of an epoch's power spectrum, computed with FLAT (the 2–24 Hz baseline slope). Shown [min max] scaled as the blue background curve of the hypnogram, next to the grey SWA curve.
+The slope of the aperiodic (1/f) background of an epoch's power spectrum, computed with FLAT (the 2–24 Hz baseline slope). Shown [min max] scaled as the magenta curve over the spectrogram panel.
 _Avoid_: exponent, 1/f slope
 
 ### Filtering

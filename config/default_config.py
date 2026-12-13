@@ -27,7 +27,7 @@ def default_configuration(number_of_signals, srate, channel_names, units=None):
         "Stage_badge_size": 24,
         "Wavelet_display_mode": "dB (median baseline)",
         "Wavelet_frequency_scale": "Linear",
-        "Wavelet_frequency_limits_hz": [0, 45],
+        "Wavelet_frequency_limits_hz": [0.25, 45],
         "Wavelet_channel": channel_names[0] if len(channel_names) > 0 else "Channel 1",
         "Wavelet_panel_visible": True,
         "Wavelet_show_ridge": False,

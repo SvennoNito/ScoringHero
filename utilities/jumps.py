@@ -5,7 +5,7 @@ hands the answer to navigation. A query that finds nothing returns None: the vie
 where it is.
 """
 
-from utilities.navigation import goto
+
 
 JUMP_QUERIES = {
     "unscored": lambda ui: ui.scoring.next_unscored(ui.this_epoch),
@@ -22,4 +22,4 @@ def jump(ui, kind):
     """Show the next epoch of `kind`; None (no match) leaves the view alone."""
     target = JUMP_QUERIES[kind](ui)
     if target is not None:
-        goto(ui, target)
+        ui.navigation.goto(target)

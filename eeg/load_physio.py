@@ -11,7 +11,8 @@ same shared anchor) for every distinct value found in their categorical column.
 A .tsv.gz file with no sidecar JSON at all is genuinely ambiguous (classify_physio_file
 returns "unknown" for it); resolving that ambiguity means asking the user, which needs
 Qt and so doesn't belong in this module. load_physio_batch_with_resolutions lets a
-Qt-aware caller supply the answer per file (see eeg.load_wrapper).
+Qt-aware caller supply the answer per file (see eeg.physio_intake and
+eeg.load_wrapper).
 """
 
 import gzip
@@ -446,10 +447,11 @@ def _align_physio_batch(parsed_signal, parsed_events, srate=None):
 def _parse_physio_filenames(filenames, resolutions):
     """Classify and parse every filename into (parsed_signal, parsed_events):
     `resolutions` resolves ambiguity for sidecar-less files (classify_physio_file
-    returns "unknown" for these), mapping such a filename to ("signal", srate,
-    channel_names) or ("event",). Every other filename is classified and parsed from
-    its sidecar. Raises ValueError if a sidecar-less filename has no entry in
-    `resolutions`."""
+    returns "unknown" for these), mapping such a filename to the tuple
+    ("signal", srate, channel_names) or ("event",) -- eeg.physio_intake's
+    SignalResolution/EventResolution name those fields. Every other filename is
+    classified and parsed from its sidecar. Raises ValueError if a sidecar-less
+    filename has no entry in `resolutions`."""
     if not filenames:
         raise ValueError("No physio files to load")
 

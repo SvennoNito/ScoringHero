@@ -3,7 +3,7 @@
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from utilities.navigation import SETTINGS, flush, paint
+from utilities.navigation import SETTINGS
 
 LONG_NAME = "Left_frontal_electrode_" * 5 + "-A2"
 
@@ -33,8 +33,8 @@ def test_long_signal_channel_name_is_elided_in_the_middle_with_full_name_tooltip
     _show_wide(ui)
     first_shown = next(c for c in ui.config[1] if c["Display_on_screen"])
     first_shown["Channel_name"] = LONG_NAME
-    paint(ui, SETTINGS)
-    flush(ui)
+    ui.navigation.paint(SETTINGS)
+    ui.navigation.flush()
 
     pill = ui.SignalWidget.written_channel_labels[0]
     assert "…" in pill.text()

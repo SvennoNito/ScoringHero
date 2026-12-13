@@ -9,7 +9,7 @@ still.
 from PySide6.QtCore import QEvent, QObject, QTimer
 
 from config.write_configuration import save_configuration
-from utilities.navigation import paint
+
 
 STEP = 1.15  # amplitude factor per wheel notch
 MIN_FACTOR = 1
@@ -43,7 +43,7 @@ class WheelScaling(QObject):
         for channel in self._ui.config[1]:
             scaled = channel["Scaling_factor"] * factor
             channel["Scaling_factor"] = round(min(max(scaled, MIN_FACTOR), MAX_FACTOR), 2)
-        paint(self._ui)
+        self._ui.navigation.paint()
         self._save.start()
 
 

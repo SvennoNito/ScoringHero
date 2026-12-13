@@ -110,11 +110,9 @@ def boot(general=None, channels=None, events=False, size=(1500, 900)):
     add_symbol_fonts()
     window.resize(*size)
     window.show()
-    from utilities.navigation import goto
-
     if events:
         seed_events(ui)
-    goto(ui, EPOCH - 1)
+    ui.navigation.goto(EPOCH - 1)
     settle()
     ui._window, ui._directory = window, directory
     return ui
@@ -255,10 +253,8 @@ def events_on_signal():
             events.add(3, [(2996.0, 2998.0)])
 
         ui.edit_events(edit)
-        from utilities.navigation import flush, paint
-
-        paint(ui)
-        flush(ui)
+        ui.navigation.paint()
+        ui.navigation.flush()
         settle()
         yield widget(ui.centralwidget, region_of(ui.centralwidget, ui.SignalWidget.axes))
     finally:

@@ -228,6 +228,13 @@ class _ReportOptionsDialog(QDialog):
         super().closeEvent(event)
 
 
+def update_export_menu_state(ui):
+    """Enable/disable sleep report export based on scoring availability."""
+    has_scores = any(stage is not None for stage in ui.scoring.stages())
+    if hasattr(ui, "action_export_sleep_report"):
+        ui.action_export_sleep_report.setEnabled(has_scores)
+
+
 def export_sleep_report(ui):
     """Export a sleep report as PDF with hypnogram, spectrogram, and statistics."""
 

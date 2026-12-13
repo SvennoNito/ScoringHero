@@ -19,7 +19,16 @@ from .number_of_epochs import number_of_epochs
 # the prompt, `default_names` the channel names to offer if the user says Signal.
 Question = namedtuple("Question", "path name default_names")
 
-EVENT = ("event",)
+# What an answer to such a question means, as `load_physio`'s resolutions dict carries
+# it: both keep the plain-tuple shape that module reads (resolution[0] is the kind).
+SignalResolution = namedtuple("SignalResolution", "kind srate channel_names")
+EventResolution = namedtuple("EventResolution", "kind")
+
+EVENT = EventResolution("event")
+
+# The two answers to a truncate-or-extend question (see resolve_mismatch).
+TRUNCATE = "truncate"
+EXTEND = "extend"
 
 
 def questions(filenames):
@@ -38,7 +47,7 @@ def signal(name, srate, channel_names):
     the loader cannot use."""
     if srate is None or srate <= 0:
         raise ValueError(f"'{name}': enter a valid positive sampling rate.")
-    return ("signal", srate, channel_names)
+    return SignalResolution("signal", srate, list(channel_names))
 
 
 def mismatch_epochs(mismatch, epoch_length_s):
@@ -52,7 +61,7 @@ def resolve_mismatch(mismatch, choice):
     """Apply the answer to a length mismatch: "truncate" cuts the incoming batch to the
     open recording's length, "extend" zero-pads the recording to the batch's length.
     Returns (result, extend_requested) in the shape a resolved batch has."""
-    if choice == "truncate":
+    if choice == TRUNCATE:
         combined = np.vstack([mismatch.resampled_existing,
                               mismatch.new_data[:, : mismatch.existing_length]])
         extend_requested = False

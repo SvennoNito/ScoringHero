@@ -5,7 +5,9 @@ polyphase upsampling of lower-rate signals, per-signal units and per-signal
 """
 
 import os
+
 import numpy as np
+import pytest
 
 EDF_PREFIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "example_data", "Sven_Night01")
 
@@ -91,6 +93,65 @@ def test_edf_in_volts_converts_only_voltage_signals():
         if _is_acc(name):
             assert units[i].lower() == "g", f"{name} unit is {units[i]!r}"
     print("[OK] EDF in volts: voltage signals -> uV, accelerometer stays in g")
+
+
+def _fake_datatype(monkeypatch, files):
+    """Register a datatype whose loader serves `files`, a {filename prefix:
+    (data, srate, channel_names, units)} dict, so the multi-file merge can be exercised
+    without writing real recordings."""
+    from eeg import recording_import
+    from eeg.datatypes import Datatype
+
+    monkeypatch.setitem(recording_import.DATATYPES, "fake",
+                        Datatype("*.fake", lambda prefix: files[prefix]))
+
+
+def test_extra_files_are_merged_into_one_recording_in_pick_order(tmp_path, monkeypatch):
+    from eeg.recording_import import load_recording
+
+    primary = str(tmp_path / "primary")
+    extra = str(tmp_path / "extra")
+    _fake_datatype(monkeypatch, {
+        primary: (np.array([[1.0, 2.0], [3.0, 4.0]]), 100, ["C3", "C4"], ["uV", "uV"]),
+        extra: (np.array([[5.0, 6.0]]), 100, ["ECG"], ["mV"]),
+    })
+
+    recording = load_recording(primary, "fake", [extra + ".fake"])
+
+    assert recording.n_channels == 3 and recording.n_samples == 2
+    assert recording.channel_names == ["C3", "C4", "ECG"]
+    assert recording.units == ["uV", "uV", "mV"]
+    assert recording.srate == 100
+    assert recording.event_values == ()
+    np.testing.assert_allclose(recording.data[2], [5.0, 6.0])
+
+
+def test_extra_file_at_another_sampling_rate_is_rejected(tmp_path, monkeypatch):
+    from eeg.recording_import import load_recording
+
+    primary = str(tmp_path / "primary")
+    extra = str(tmp_path / "extra")
+    _fake_datatype(monkeypatch, {
+        primary: (np.zeros((1, 4)), 100, ["C3"], ["uV"]),
+        extra: (np.zeros((1, 4)), 200, ["ECG"], ["uV"]),
+    })
+
+    with pytest.raises(ValueError, match="Sampling rate mismatch"):
+        load_recording(primary, "fake", [extra + ".fake"])
+
+
+def test_extra_file_of_another_length_is_rejected(tmp_path, monkeypatch):
+    from eeg.recording_import import load_recording
+
+    primary = str(tmp_path / "primary")
+    extra = str(tmp_path / "extra")
+    _fake_datatype(monkeypatch, {
+        primary: (np.zeros((1, 4)), 100, ["C3"], ["uV"]),
+        extra: (np.zeros((1, 5)), 100, ["ECG"], ["uV"]),
+    })
+
+    with pytest.raises(ValueError, match="Sample count mismatch"):
+        load_recording(primary, "fake", [extra + ".fake"])
 
 
 if __name__ == "__main__":

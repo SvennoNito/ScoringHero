@@ -5,6 +5,7 @@ import numpy as np
 
 import eeg.displayed_signal as ds
 from config.channel_settings import default_channels, derive_channel, rename_channel
+from config.default_config import default_configuration
 from eeg.displayed_signal import EMPTY, PARTS, build_rows, busy_label, plan, renamed
 
 
@@ -104,7 +105,7 @@ def test_wavelet_channel_signal_change_refreshes_wavelet_cache():
 def test_wavelet_frequency_scale_change_recomputes_wavelet_cache_only():
     channels, general = _channels(), _general()
     state = _settled(channels, general)
-    general["Wavelet_frequency_scale"] = "Linear"
+    general["Wavelet_frequency_scale"] = "Logarithmic"  # the default is Linear
     p = plan(state, channels, general, None, False, {})
     assert _built(p.rows) == [] and p.compute == ("wavelet_cache",)
 
@@ -259,11 +260,12 @@ def test_execute_reports_filtering_then_computing_spectrogram_as_it_runs(tmp_pat
     p = plan(state, channels, general, None, False, {})
     assert _built(p.rows) == [0] and p.compute == ("spectrogram",)
 
-    def fake_spectrogram(u):
-        u.power, u.freqs, u.freqsOI = np.zeros(1), np.zeros(1), np.zeros(1)
-        u.swa, u.slope = np.zeros(1), np.zeros(1)
+    def fake_spectrogram(rows, times, srate, settings):
+        return {"power": np.zeros((1, 1)), "freqs": np.zeros(1),
+                "swa": np.zeros(1), "slope": np.zeros(1)}
 
-    monkeypatch.setattr(ds, "_COMPUTE", {**ds._COMPUTE, "spectrogram": fake_spectrogram})
+    monkeypatch.setitem(ds._PARTS, "spectrogram",
+                        ds._PARTS["spectrogram"]._replace(compute=fake_spectrogram))
 
     class UI:
         pass
@@ -271,6 +273,7 @@ def test_execute_reports_filtering_then_computing_spectrogram_as_it_runs(tmp_pat
     ui = UI()
     ui.filename = str(tmp_path / "recording")
     ui.config = (general, channels)
+    ui.times = None
     ui.eeg_data = np.random.default_rng(0).standard_normal((4, 128 * 2))
     ui.eeg_data_display = ui.eeg_data.copy()
 
@@ -281,6 +284,49 @@ def test_execute_reports_filtering_then_computing_spectrogram_as_it_runs(tmp_pat
     ds._execute(ui, store, p, reports.append)
 
     assert reports == ["Filtering…", "Computing spectrogram…"]
+    assert set(store.results["spectrogram"]) == {"power", "freqs", "swa", "slope"}
+
+
+# Per-part settings
+
+
+def test_a_part_sees_only_the_settings_it_declares():
+    """A part's settings hold its declared keys and nothing else: it cannot read a
+    setting its cache key does not depend on (and then drift away from its cache)."""
+    general, order = _general(), tuple(c["Channel_name"] for c in _channels())
+    for part in ds._PARTS.values():
+        settings = ds.part_settings(part, general, order)
+        assert set(settings) == set(part.keys) | {part.channel}
+
+
+def test_the_part_channel_is_resolved_to_its_row_index_the_first_when_unknown():
+    order = tuple(c["Channel_name"] for c in _channels())
+    wavelet = ds._PARTS["wavelet_normalisation"]
+    assert ds.part_settings(wavelet, _general(), order)["Wavelet_channel"] == 2  # O1
+    missing = _general(Wavelet_channel="gone")
+    assert ds.part_settings(wavelet, missing, order)["Wavelet_channel"] == 0
+
+
+def test_a_missing_setting_falls_back_to_the_configuration_default():
+    """The wavelet limits of a recording configured before they existed are the
+    configuration's own default, never a second default restated in this module."""
+    general, order = _general(), tuple(c["Channel_name"] for c in _channels())
+    del general["Wavelet_frequency_limits_hz"]
+    settings = ds.part_settings(ds._PARTS["wavelet_normalisation"], general, order)
+    default = default_configuration(4, 128, list(order))[0]["Wavelet_frequency_limits_hz"]
+    assert settings["Wavelet_frequency_limits_hz"] == default == [0.25, 45]
+
+
+def test_apply_writes_the_results_and_derives_the_frequencies_of_interest():
+    class UI:
+        pass
+
+    ui = UI()
+    ui.config = (_general(Spectogram_limit_hz=[0, 1]), _channels())
+    results = {"spectrogram": {"power": np.zeros((2, 3)), "freqs": np.array([0.5, 2.0, 3.0]),
+                               "swa": np.zeros(2), "slope": np.zeros(2)}}
+    ds._apply(ui, results)
+    assert ui.power.shape == (2, 3) and list(ui.freqsOI) == [True, False, False]
 
 
 def test_busy_indicator_text_follows_the_running_step(loaded_ui, wait_loaded, monkeypatch):
