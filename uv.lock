@@ -1386,7 +1386,7 @@ wheels = [
 
 [[package]]
 name = "scoringhero"
-version = "0.3.4"
+version = "0.3.4rc1"
 source = { editable = "." }
 dependencies = [
     { name = "decorator" },

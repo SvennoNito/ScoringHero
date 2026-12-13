@@ -343,5 +343,5 @@ This software is free to use for research, and always will be. If it improved yo
 Use this software as part of your work? Please cite via the metadata in [`CITATION.cff`](CITATION.cff) (or GitHub's *"Cite this repository"* button, top right), e.g. APA:
 
 <!-- CITATION:START -->
-> Leach, S. (2026). *Scoring Hero* (Version 0.3.3) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.23495148
+> Leach, S. (2026). *Scoring Hero* (Version 0.3.4pre1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.23495148
 <!-- CITATION:END -->

@@ -75,7 +75,8 @@ def import_brainvision_markers(ui):
         title="Assign BrainVision Markers to Slots",
         intro=(
             f"{os.path.basename(path)} contains {len(kinds)} kinds of marker, read at "
-            f"{srate} Hz.\nAssign each one to an event slot (or 'Skip' to ignore it):\n"
+            f"{srate} Hz.\nTick the kinds you want to import and assign each one to an "
+            "event slot (or 'Skip' to ignore it):\n"
             "Only slot A makes ScoringHero treat the covered epochs as artefacts."
         ),
     )
