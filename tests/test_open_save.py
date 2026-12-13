@@ -135,7 +135,7 @@ def test_bids_sidecar_like_json_is_skipped_silently(loaded_ui, wait_loaded):
 def test_both_scoring_json_and_legacy_present_scoring_json_wins_with_console_note(loaded_ui, wait_loaded, capsys):
     scoring_path = f"{loaded_ui.filename}.scoring.json"
     legacy_path = f"{loaded_ui.filename}.json"
-    records, events = _json(scoring_path)
+    records, events = _json(scoring_path)[:2]
     records[0]["stage"] = "N2"
     with open(legacy_path, "w") as f:
         json.dump([records, events], f)
