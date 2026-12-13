@@ -200,14 +200,16 @@ class Ui_MainWindow(QMainWindow):
         self.save_scoring()
         return result
 
-    def edit_scoring(self, edit):
+    def edit_scoring(self, edit, snap=True):
         """The GUI step after every stage edit: the one place that knows what follows one.
         The view offset snaps back to zero first (a stage is written to the epoch the panel
         shows), `edit` is called with the Scoring and does the edit, then the hypnogram and
         the status bar follow, the scoring file is written and the panels are repainted.
-        Moving on to another epoch is the caller's business: it differs per action.
-        Returns what `edit` returns."""
-        self.navigation.snap()
+        snap=False for an edit that is not about the displayed epoch: it leaves the view
+        where it is. Moving on to another epoch is the caller's business: it differs per
+        action. Returns what `edit` returns."""
+        if snap:
+            self.navigation.snap()
         result = edit(self.scoring)
         self.HypnogramWidget.update_hypnogram(hypnogram_data(self))
         self.save_scoring()

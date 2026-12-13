@@ -28,7 +28,7 @@ class _UI:
         self.numepo = numepo
         self.config = ({"Epoch_length_s": epoch_length_s}, [])
         self.times = turn_into_epochs(numepo * epoch_length_s * srate, epoch_length_s, srate, 0, 0)
-        self.NavigationBar = _Bar()
+        self.PositionBar = _Bar()
         self.navigation = Navigation(self)
         self.navigation.goto(5)
 
@@ -75,7 +75,7 @@ def test_snap_moves_to_the_epoch_in_the_middle_and_reports_the_key_as_used(nav):
     nav.scroll(20)
     assert nav.snap() is True
     assert nav.epoch == 6 and nav.offset == 0
-    assert nav._ui.NavigationBar.position == pytest.approx(6 * 30)
+    assert nav._ui.PositionBar.position == pytest.approx(6 * 30)
     assert nav.snap() is False  # already on the grid: the key does something else
 
 
@@ -92,7 +92,7 @@ def test_the_navigation_bar_positions_the_view_anywhere_in_the_recording(nav):
 
 def test_the_navigation_bar_shows_the_window_in_the_whole_recording(nav):
     nav.scroll(12)
-    bar = nav._ui.NavigationBar
+    bar = nav._ui.PositionBar
     assert bar.position == pytest.approx(5 * 30 + 12)
     assert bar.span[0] == pytest.approx(10 * 30)  # whole recording
     assert bar.span[1] == pytest.approx(30, abs=0.5)  # handle: the displayed window

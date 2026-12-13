@@ -1,4 +1,4 @@
-"""Navigation bar under the signal panel: a scroll bar over the whole recording. Its
+"""Position bar under the signal panel: a scroll bar over the whole recording. Its
 value is the first displayed second, its handle covers the displayed window, so the
 handle shows where in the night the panel looks and how much of it is displayed."""
 
@@ -17,7 +17,7 @@ TOOLTIP = (
 STEPS_PER_SECOND = 20  # resolution: 50 ms per step
 
 
-class NavigationBar(QScrollBar):
+class PositionBar(QScrollBar):
     """Horizontal scroll bar whose value is the first displayed second;
     `positionChanged` reports it in seconds."""
 
@@ -26,7 +26,7 @@ class NavigationBar(QScrollBar):
 
     def __init__(self, centralWidget):
         super().__init__(Qt.Horizontal, centralWidget)
-        self.setObjectName("NavigationBar")
+        self.setObjectName("PositionBar")
         self.setFocusPolicy(Qt.NoFocus)
         self.setToolTip(TOOLTIP)
         self.setEnabled(False)

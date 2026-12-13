@@ -17,7 +17,6 @@ Both scopes end in the expensive panels (epoch periodogram, time-frequency), whi
 navigation defers until navigation stands still.
 """
 
-from export.export_sleep_report import update_export_menu_state
 from signal_processing.compute_epoch_periodogram import compute_epoch_periodogram
 from utilities.epoch_status import status_bar_state
 from utilities.hypnogram_data import hypnogram_data
@@ -50,6 +49,9 @@ def paint_panels(ui, *, full_signal, parts, epoch, middle_epoch, offset_s, span)
     ui.SpectogramWidget.update_epoch_indicator(middle_epoch)
     ui.HypnogramWidget.update_epoch_indicator(middle_epoch)
     ui.SignalWidget.draw_events(ui.events, span)
+    # Imported here: the sleep report pulls in reportlab, matplotlib and PIL, which
+    # every start-up and every headless test would otherwise pay for.
+    from export.export_sleep_report import update_export_menu_state
     update_export_menu_state(ui)
 
 

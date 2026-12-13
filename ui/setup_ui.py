@@ -13,8 +13,8 @@ from PySide6.QtWidgets import (
 from .navigation_bar import setup_navigation_bar
 from .layout import (
     GRID_COLUMNS,
-    NAVIGATION_SLIDER_ROW,
-    NAVIGATION_SLIDER_ROWSPAN,
+    POSITION_BAR_ROW,
+    POSITION_BAR_ROWSPAN,
     SIGNAL_PANEL_ROW,
     SIGNAL_PANEL_ROWSPAN_TF_VISIBLE,
     TF_PANEL_ROW,
@@ -79,7 +79,7 @@ def setup_ui(ui, MainWindow):
     ui.SpectogramWidget = SpectogramWidget(ui.centralwidget, ui.app_path)
     ui.HypnogramWidget = HypnogramWidget(ui.centralwidget)
     ui.HypnogramSlider = HypnogramSlider(ui.centralwidget)
-    ui.NavigationBar = NavigationBar(ui.centralwidget)
+    ui.PositionBar = PositionBar(ui.centralwidget)
     ui.RectanglePower = RectanglePower(ui.centralwidget)
     ui.PaintEventWidget = PaintEventWidget()
     ui.TFWidget = TFWidget(ui.centralwidget, ui.app_path)
@@ -94,7 +94,7 @@ def setup_ui(ui, MainWindow):
     ui.HypnogramSlider.slider.valueChanged.connect(
         lambda value, ui=ui: move_swa_slider(value, ui)
     )
-    ui.NavigationBar.positionChanged.connect(lambda seconds, ui=ui: ui.navigation.go_to_time(seconds))
+    ui.PositionBar.positionChanged.connect(lambda seconds, ui=ui: ui.navigation.go_to_time(seconds))
     ui.PaintEventWidget.changesMade.connect(lambda ui=ui: paint_event_handler(ui))
     _enable_signal_panning(ui)
     install_wheel_scaling(ui)
@@ -102,10 +102,10 @@ def setup_ui(ui, MainWindow):
     # Layout (row spans defined in ui/layout.py)
     layout.addWidget(ui.SignalWidget.axes, SIGNAL_PANEL_ROW, 0, SIGNAL_PANEL_ROWSPAN_TF_VISIBLE, GRID_COLUMNS)
     layout.addWidget(ui.PaintEventWidget, SIGNAL_PANEL_ROW, 0, SIGNAL_PANEL_ROWSPAN_TF_VISIBLE, GRID_COLUMNS)
-    # Navigation bar under the signal panel, half as wide as the plotted area
+    # Position bar under the signal panel, half as wide as the plotted area
     # and centred on it (one row taken from the wavelet panel)
     layout.addWidget(
-        _navigation_bar_row(ui), NAVIGATION_SLIDER_ROW, 0, NAVIGATION_SLIDER_ROWSPAN, GRID_COLUMNS
+        _position_bar_row(ui), POSITION_BAR_ROW, 0, POSITION_BAR_ROWSPAN, GRID_COLUMNS
     )
     # Time-frequency panel
     layout.addWidget(ui.TFWidget.graphics, TF_PANEL_ROW, 0, TF_PANEL_ROWSPAN, GRID_COLUMNS)
@@ -652,7 +652,7 @@ def setup_ui(ui, MainWindow):
 
 def _enable_signal_panning(ui):
     """[Shift] over the signal panel: hand cursor, left-drag moves the view left and
-    right (the same view the navigation bar and [Shift]+arrows move)."""
+    right (the same view the position bar and [Shift]+arrows move)."""
     def seconds_per_pixel():
         box = ui.SignalWidget.axes.getViewBox()
         width = box.sceneBoundingRect().width()
@@ -667,14 +667,14 @@ def _enable_signal_panning(ui):
     )
 
 
-def _navigation_bar_row(ui):
-    """The navigation bar in a row of its own: as wide as the plotted area of the
+def _position_bar_row(ui):
+    """The position bar in a row of its own: as wide as the plotted area of the
     signal panel and left-aligned with its y axis (the axis width changes with the
     tick labels)."""
     row = QWidget(ui.centralwidget)
     box = QHBoxLayout(row)
     box.setContentsMargins(0, 0, 0, 0)
-    box.addWidget(ui.NavigationBar)
+    box.addWidget(ui.PositionBar)
     box.addStretch(1)
     plot = ui.SignalWidget.axes
 
@@ -683,12 +683,12 @@ def _navigation_bar_row(ui):
         width = max(1, int(round(area.width())))
         left = int(round(area.left()))
         box.setContentsMargins(max(0, left), 0, 0, 0)
-        ui.NavigationBar.setFixedWidth(width)
+        ui.PositionBar.setFixedWidth(width)
 
     plot.getViewBox().sigResized.connect(lambda *_: align())
     align()
     row.raise_()  # the signal panel grows a few pixels past its cell and would cover it
-    ui.NavigationBarRow = row
+    ui.PositionBarRow = row
     return row
 
 

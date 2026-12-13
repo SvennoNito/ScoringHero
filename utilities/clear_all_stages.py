@@ -19,5 +19,5 @@ def clear_all_stages(ui):
     if answer != QMessageBox.Yes:
         return
 
-    # No navigation afterwards: clearing everything leaves the displayed epoch alone.
-    ui.edit_scoring(lambda scoring: scoring.set(range(len(scoring)), None))
+    # Not about the displayed epoch: the view stays where it is, no navigation afterwards.
+    ui.edit_scoring(lambda scoring: scoring.set(range(len(scoring)), None), snap=False)

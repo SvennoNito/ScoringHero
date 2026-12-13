@@ -81,9 +81,9 @@ _Avoid_: widget, plot, view
 An image (PNG, JPEG, TIFF, BMP, WEBP) or vector file (SVG, PDF) of the whole main window or of one visible panel, saved from the Utilities menu. Not the scoring export.
 _Avoid_: snapshot, figure export
 
-**Navigation bar**:
+**Position bar**:
 The scroll bar under the signal panel: its range is the whole recording, its handle is the displayed window, and its value is the first displayed second. Dragging it scrolls the view continuously (left end: the first epoch, right end: the last); [Shift] + arrow key does the same in one-second steps, [Shift] + drag on the signal panel does it with the hand cursor.
-_Avoid_: navigation slider, time slider
+_Avoid_: navigation bar (that is the icon bar on the left), navigation slider, time slider
 
 **View offset**:
 How far the signal panel is scrolled away from the epoch-aligned window, in seconds. Arrow keys and stage keys snap it back to zero before they navigate or score; the epoch counter, stage badge and epoch indicators follow the epoch in the middle of the panel while it is not zero.

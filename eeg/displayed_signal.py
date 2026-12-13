@@ -375,6 +375,8 @@ def _apply(ui, results):
         for name, value in data.items():
             setattr(ui, name, value)
     if "spectrogram" in results:
+        if results["spectrogram"].get("slope") is None:
+            ui.slope = compute_slope(ui.power, ui.freqs)  # cache file written before the slope existed
         ui.freqsOI = freqs_of_interest(ui.freqs, ui.config)
 
 

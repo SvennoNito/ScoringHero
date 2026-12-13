@@ -98,7 +98,7 @@ class Navigation:
         return False
 
     def go_to_time(self, start_s):
-        """Navigation bar: show the window starting at `start_s` seconds into the
+        """Position bar: show the window starting at `start_s` seconds into the
         recording. True when the view moved."""
         epoch_length = self._epoch_length()
         start = max(0.0, min(float(start_s), self._last() * epoch_length))
@@ -114,8 +114,8 @@ class Navigation:
     def rebase(self):
         """Fold whole epochs of the offset into the displayed epoch. The signal keeps its
         position, but the epoch the panel belongs to changes: its centre line, its shaded
-        extension and the epoch labels are repainted, and the slider handle comes back
-        towards its middle."""
+        extension and the epoch labels are repainted, and the position bar handle follows
+        the displayed window."""
         epoch_length = self._epoch_length()
         steps = int(round(self._offset / epoch_length))
         steps = max(-self._epoch, min(steps, self._last() - self._epoch))
@@ -145,7 +145,7 @@ class Navigation:
             self.goto(self._epoch + direction)
 
     def reset(self):
-        """New recording: first epoch, no scrolling, the navigation bar scaled to the
+        """New recording: first epoch, no scrolling, the position bar scaled to the
         recording (whose length the configuration only knows once the recording is read)."""
         self._epoch = 0
         self._offset = 0.0
@@ -246,14 +246,14 @@ class Navigation:
         self._show_position()
 
     def _show_position(self):
-        """Keep the navigation bar on the displayed window: its handle is the window,
+        """Keep the position bar on the displayed window: its handle is the window,
         its range the part of the recording that is not displayed."""
-        slider = getattr(self._ui, "NavigationBar", None)
-        if slider is None or getattr(self._ui, "config", None) is None:
+        bar = getattr(self._ui, "PositionBar", None)
+        if bar is None or getattr(self._ui, "config", None) is None:
             return  # before a recording is read there is nothing to scroll through
         if getattr(self._ui, "times", None) is None:
             return
         epoch_length = self._epoch_length()
         first, last = self.visible_span()
-        slider.set_span((self._last() + 1) * epoch_length, last - first)
-        slider.show_position(self._epoch * epoch_length + self._offset)
+        bar.set_span((self._last() + 1) * epoch_length, last - first)
+        bar.show_position(self._epoch * epoch_length + self._offset)

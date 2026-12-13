@@ -1,7 +1,7 @@
 """Single source of truth for the main-window panel grid geometry.
 
 The central layout is a 95-row x 101-column grid. Rows 0-9 hold the top
-panels; rows 10-94 hold the signal panel, the navigation slider and the
+panels; rows 10-94 hold the signal panel, the position bar and the
 time-frequency panel.
 """
 
@@ -16,9 +16,9 @@ SIGNAL_PANEL_ROWSPAN_TF_VISIBLE = 67
 # Time-frequency panel hidden: signal panel takes the whole remaining grid.
 SIGNAL_PANEL_ROWSPAN_TF_HIDDEN = 85
 
-# Navigation slider sits directly under the signal panel (TF panel visible).
-NAVIGATION_SLIDER_ROW = SIGNAL_PANEL_ROW + SIGNAL_PANEL_ROWSPAN_TF_VISIBLE
-NAVIGATION_SLIDER_ROWSPAN = 2
+# Position bar sits directly under the signal panel (TF panel visible).
+POSITION_BAR_ROW = SIGNAL_PANEL_ROW + SIGNAL_PANEL_ROWSPAN_TF_VISIBLE
+POSITION_BAR_ROWSPAN = 2
 
-TF_PANEL_ROW = NAVIGATION_SLIDER_ROW + NAVIGATION_SLIDER_ROWSPAN
+TF_PANEL_ROW = POSITION_BAR_ROW + POSITION_BAR_ROWSPAN
 TF_PANEL_ROWSPAN = GRID_ROWS - TF_PANEL_ROW

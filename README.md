@@ -205,7 +205,7 @@ Predictions are imported as a scoring you can review, correct and export.
 | `A`, `F1`–`F12` | Mark drawn region as event; hold + click relabels |
 | `Backspace` | Erase events in drawn selection |
 | `←` `→` | Previous / next epoch (first press snaps a scrolled view back onto the epoch grid) |
-| `Shift`+`←` `→` | Scroll the signal panel by one second (same as the navigation bar under the panel) |
+| `Shift`+`←` `→` | Scroll the signal panel by one second (same as the position bar under the panel) |
 | `Shift` + drag on the signal panel | Hand cursor: drag the view left / right |
 | Mouse wheel over the signal panel | Raise / lower the scaling factor of all channels |
 | `Z` | Zoom on selection |
