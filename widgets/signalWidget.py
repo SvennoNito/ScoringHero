@@ -307,7 +307,7 @@ class SignalWidget(QWidget):
 
         # Darker areas on both sides: the epoch's extension, which scrolls with the epoch
         self._resize_pool(self.dark_area, 2, self._new_dark_area)
-        self._place_dark_areas(config, borders, this_epoch, len(times_and_indices))
+        self._place_dark_areas(config, borders, this_epoch, len(times_and_indices), offset_s)
 
         # Thicker vertical line in the middle
         self.divide_center_line(borders)
@@ -379,16 +379,24 @@ class SignalWidget(QWidget):
         self.adjust_time_axis(config, times)
 
         # Adjust dark areas
-        self._place_dark_areas(config, borders, this_epoch, len(times_and_indices))
+        self._place_dark_areas(config, borders, this_epoch, len(times_and_indices), offset_s)
 
-    def _place_dark_areas(self, config, borders, this_epoch, n_epochs):
+    def _place_dark_areas(self, config, borders, this_epoch, n_epochs, offset_s=0.0):
         """Shade the display extension left and right of the epoch, except at the
-        recording's ends where there is none."""
+        recording's ends where there is none. A dragged view (`offset_s`) shows no
+        shading at all: the extension belongs to the epoch the view left behind, and it
+        comes back when the view snaps onto the epoch grid again."""
+        if offset_s:
+            for area in self.dark_area:
+                area.setVisible(False)
+            return
         bottom, top = self.axes.viewRange()[1]
         left = config[0]["Extension_epoch_s"][0] if this_epoch > 0 else 0
         right = config[0]["Extension_epoch_s"][1] if this_epoch < n_epochs - 1 else 0
         self.dark_area[0].setRect(borders[0] - left, top, left, bottom - top)
         self.dark_area[1].setRect(borders[1], top, right, bottom - top)
+        for area in self.dark_area:
+            area.setVisible(True)
 
     def adjust_time_axis(self, config, times):
         time_unit = config[0]["EEG_panel_time_unit"]

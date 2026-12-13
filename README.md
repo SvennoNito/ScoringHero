@@ -183,7 +183,7 @@ Predictions are imported as a scoring you can review, correct and export.
 - **General**: sampling rate, epoch length, channel distance, reference line, wavelet padding, time unit, recording start, stage badge
 - **Channels**: name, visibility, color, scaling, shift, line width; stack / z-standardize
 - **Events**: names, colors, counts and durations, delete per type
-- **Spectrogram / Periodogram / Wavelet**: channel, frequency limits, power limits, mode, colormap
+- **Spectrogram / Periodogram / Wavelet**: channel, frequency limits, power limits, mode, colormap; the spectrogram's aperiodic slope curve can be hidden, and its baseline subtracted from the power (toggling the subtraction sets the colorbar limits to the 5th/95th percentile of what is drawn; they stay editable)
 
 **Channel template** (`channel_template.json`): every time a setting is changed in the configuration or filter window, the channel list (name, visibility, color, scaling, shift, line width, re-reference, filters, polarity flip, derived channels) is also written to this global file. A recording opened for the first time (no `{filename}.config.json` yet) inherits it for channels with the same name; derived channels are recreated if their source channel exists. Links to the file's signals are not stored, and recordings that already have a config are never changed. Stored next to the executable (packaged build) or the source folder, else in `~/.scoringhero/`. Delete the file to reset.
 
@@ -206,8 +206,9 @@ Predictions are imported as a scoring you can review, correct and export.
 | `Backspace` | Erase events in drawn selection |
 | `←` `→` | Previous / next epoch (first press snaps a scrolled view back onto the epoch grid) |
 | `Shift`+`←` `→` | Scroll the signal panel by one second (same as the position bar under the panel) |
-| `Shift` + drag on the signal panel | Hand cursor: drag the view left / right |
+| `Shift` + drag on the signal panel | Hand cursor: drag the view left / right (the shaded epoch extension hides until the view snaps back) |
 | Mouse wheel over the signal panel | Raise / lower the scaling factor of all channels |
+| `Ctrl` + mouse wheel over the signal panel | Shorten / lengthen the displayed window (visualisation only; the next staging or arrow key snaps back to the configured epoch length) |
 | `Z` | Zoom on selection |
 | `Ctrl+S` / `Ctrl+C` / `Ctrl+F` | Save / configuration / filter |
 | `Ctrl+G` / `Ctrl+N` / `Ctrl+K` | GSSC / NIDRA / MT-KCD |

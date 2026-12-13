@@ -43,7 +43,7 @@ def _repair_stored_sampling_rate(ui, srate):
 
 
 def _reset_for_new_recording(ui):
-    ui.slope = None  # belongs to the previous recording until the spectrogram is there
+    ui.slope = ui.slope_baseline = None  # belong to the previous recording until the spectrogram is there
     ui.navigation.reset()  # first epoch, no scrolling
     ui.SessionClock.restart()  # the session clock counts the time spent on this recording
     clear_comparison(ui)  # a comparison scoring belongs to the previous recording

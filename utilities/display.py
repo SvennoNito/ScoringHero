@@ -29,7 +29,8 @@ def paint_panels(ui, *, full_signal, parts, epoch, middle_epoch, offset_s, span)
     in place; `parts` names the analysis parts whose panels were recomputed."""
     if "spectrogram" in parts:
         ui.SpectogramWidget.draw_spectogram(ui.power, ui.freqs, ui.freqsOI, ui.config,
-                                            getattr(ui, "slope", None))
+                                            getattr(ui, "slope", None),
+                                            getattr(ui, "slope_baseline", None))
         ui.HypnogramWidget.draw_hypnogram(hypnogram_data(ui))  # the SWA trace comes from the spectrogram
 
     overlay = get_overlay_signal_for_display(ui)

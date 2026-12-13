@@ -24,6 +24,8 @@ EPOCH = "epoch"
 SETTINGS = "settings"
 
 SCROLL_STEP_S = 1.0  # Shift+Arrow step
+ZOOM_STEP = 1.2  # window-length factor per [Ctrl]+wheel notch
+ZOOM_MIN, ZOOM_MAX = 0.2, 10.0
 
 
 class Navigation:
@@ -46,6 +48,13 @@ class Navigation:
     @property
     def offset(self):
         return self._offset
+
+    @property
+    def zoom(self):
+        """Factor the displayed window is stretched by ([Ctrl]+wheel). 1.0 = the epoch
+        and its extension, which is what every analysis uses."""
+        times = getattr(self._ui, "times", None)
+        return 1.0 if times is None else getattr(times, "view_zoom", 1.0)
 
     def view_window(self):
         """(times, indices, border) the signal panel currently shows."""
@@ -124,13 +133,32 @@ class Navigation:
             self._offset -= steps * epoch_length
             self.paint()
 
+    def zoom_view(self, factor):
+        """Stretch the displayed window by `factor` (visualisation only: the epoch grid,
+        the scoring and every analysis keep the configured epoch length). True when the
+        window changed."""
+        times = getattr(self._ui, "times", None)
+        if times is None:
+            return False
+        zoom = max(ZOOM_MIN, min(self.zoom * float(factor), ZOOM_MAX))
+        if zoom == self.zoom:
+            return False
+        times.view_zoom = zoom
+        self._show_position()
+        self.paint()
+        return True
+
     def snap(self):
         """Back onto the epoch grid: the epoch in the middle of the view becomes the
-        displayed epoch. True when the view was scrolled (and the caller's key is used
-        up)."""
-        if not self._offset:
+        displayed epoch and the window returns to the configured epoch length. True when
+        the view was scrolled or zoomed (and the caller's key is used up)."""
+        if not self._offset and self.zoom == 1.0:
             return False
-        self._epoch = self.middle_epoch()
+        epoch = self.middle_epoch()
+        times = getattr(self._ui, "times", None)
+        if times is not None:
+            times.view_zoom = 1.0
+        self._epoch = epoch
         self._set_offset(0.0)
         self.paint()
         return True

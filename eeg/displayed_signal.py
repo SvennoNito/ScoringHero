@@ -31,7 +31,7 @@ from signal_processing.compute_epoch_periodogram import (
     all_epoch_periodograms,
     compute_epoch_periodogram,
 )
-from signal_processing.compute_slope import compute_slope
+from signal_processing.compute_slope import compute_slope_and_baseline
 from signal_processing.compute_spectogram import compute_spectogram
 from signal_processing.compute_swa import compute_swa
 from signal_processing.freqs_of_interest import freqs_of_interest
@@ -59,11 +59,12 @@ _DEFAULTS = default_configuration(0, 0, [])[0]
 
 def _spectrogram(rows, times, srate, settings):
     """Per-epoch Welch spectrogram of the spectrogram channel, with its slow-wave
-    activity and aperiodic slope."""
+    activity, aperiodic slope and aperiodic baseline."""
     power, freqs = compute_spectogram(
         rows, times, srate, settings["Channel_for_spectogram"], settings["Epoch_length_s"])
-    return {"power": power, "freqs": freqs,
-            "swa": compute_swa(power, freqs), "slope": compute_slope(power, freqs)}
+    slope, baseline = compute_slope_and_baseline(power, freqs)
+    return {"power": power, "freqs": freqs, "swa": compute_swa(power, freqs),
+            "slope": slope, "slope_baseline": baseline}
 
 
 def _wavelet_normalisation(rows, times, srate, settings):
@@ -375,8 +376,9 @@ def _apply(ui, results):
         for name, value in data.items():
             setattr(ui, name, value)
     if "spectrogram" in results:
-        if results["spectrogram"].get("slope") is None:
-            ui.slope = compute_slope(ui.power, ui.freqs)  # cache file written before the slope existed
+        if results["spectrogram"].get("slope_baseline") is None:
+            # cache file written before the slope and its baseline existed
+            ui.slope, ui.slope_baseline = compute_slope_and_baseline(ui.power, ui.freqs)
         ui.freqsOI = freqs_of_interest(ui.freqs, ui.config)
 
 

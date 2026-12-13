@@ -32,6 +32,8 @@ def default_configuration(number_of_signals, srate, channel_names, units=None):
         "Wavelet_panel_visible": True,
         "Wavelet_show_ridge": False,
         "Spectrogram_power_limits": [-1, 3],
+        "Spectrogram_show_aperiodic_slope": True,
+        "Spectrogram_subtract_aperiodic": False,
         "Spectrogram_colormap": SPECTROGRAM_COLORMAPS[0],
         "Wavelet_colormap": WAVELET_COLORMAPS[0],
         "Wavelet_power_limits": {

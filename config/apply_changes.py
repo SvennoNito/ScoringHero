@@ -9,6 +9,7 @@ from signal_processing.times_vector import times_vector
 from signal_processing.freqs_of_interest import freqs_of_interest
 from utilities.apply_tf_visibility import apply_tf_visibility
 from utilities.epoch_status import status_bar_state
+from widgets.spectogramWidget import auto_levels, displayed_power
 
 def apply_changes(config_parameter_name, ui, channels_changed=False):
     """Apply changed general settings (config_parameter_name: changed keys of
@@ -52,18 +53,19 @@ def apply_changes(config_parameter_name, ui, channels_changed=False):
 
 def _finish_changes(config_parameter_name, ui):
     """Display-only general settings that need no rebuild or recompute."""
-    if "Spectogram_limit_hz" in config_parameter_name:
+    if any(key in config_parameter_name for key in (
+            "Spectogram_limit_hz", "Spectrogram_colormap",
+            "Spectrogram_show_aperiodic_slope", "Spectrogram_subtract_aperiodic")):
         ui.freqsOI = freqs_of_interest(ui.freqs, ui.config)
+        if ("Spectrogram_subtract_aperiodic" in config_parameter_name
+                and "Spectrogram_power_limits" not in config_parameter_name):
+            _auto_colorbar_limits(ui)  # the flattened spectrum is on another scale
         ui.SpectogramWidget.draw_spectogram(ui.power, ui.freqs, ui.freqsOI, ui.config,
-                                            getattr(ui, "slope", None))
-    elif "Spectrogram_colormap" in config_parameter_name:
-        ui.SpectogramWidget.draw_spectogram(ui.power, ui.freqs, ui.freqsOI, ui.config,
-                                            getattr(ui, "slope", None))
-
-    if "Spectrogram_power_limits" in config_parameter_name:
+                                            getattr(ui, "slope", None),
+                                            getattr(ui, "slope_baseline", None))
+    elif "Spectrogram_power_limits" in config_parameter_name:
         # Fast-path: only update colorbar levels, don't redraw spectrogram
-        levels = ui.config[0].get("Spectrogram_power_limits", [-1, 3])
-        ui.SpectogramWidget.update_levels_only(levels)
+        ui.SpectogramWidget.update_levels_only(ui.config[0].get("Spectrogram_power_limits", [-1, 3]))
 
     if (
         "Periodogram_limit_hz" in config_parameter_name
@@ -86,3 +88,19 @@ def _finish_changes(config_parameter_name, ui):
 
     if any(key in config_parameter_name for key in ("Recording_start_time", "Show_stage_badge", "Stage_badge_size")):
         ui.StatusReadout.update(status_bar_state(ui))
+
+
+def _auto_colorbar_limits(ui):
+    """Colorbar limits of the drawn spectrum, 5th to 95th percentile. Written to the
+    configuration (and to an open configuration window), so that the user sees them and
+    can overwrite them like any other limits."""
+    levels = auto_levels(displayed_power(ui.power, getattr(ui, "slope_baseline", None),
+                                         ui.freqsOI, ui.config))
+    if levels is None:
+        return
+    levels = [round(value, 1) for value in levels]
+    ui.config[0]["Spectrogram_power_limits"] = levels
+    save_configuration(ui)
+    page = getattr(ui, "SpectrogramPage", None)
+    if page is not None:
+        page.show_power_limits(levels)

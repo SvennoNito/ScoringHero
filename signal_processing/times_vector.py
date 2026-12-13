@@ -21,6 +21,10 @@ class EpochTimes:
     epochs, and opening it must not materialise two arrays per epoch. `starts` and
     `ends` hold every epoch's extended sample range, so whole-recording analyses
     (spectrogram, epoch periodograms) can gather their epochs in one vectorised step.
+
+    `view_zoom` stretches the window the *display* shows around its centre
+    ([Ctrl]+wheel, see utilities.navigation). It is visualisation only: indexing and
+    `starts`/`ends` ignore it, so no analysis sees a zoomed epoch.
     """
 
     def __init__(self, starts, ends, borders, srate):
@@ -28,6 +32,7 @@ class EpochTimes:
         self.ends = ends
         self.borders = borders
         self.srate = srate
+        self.view_zoom = 1.0
 
     def __len__(self):
         return len(self.starts)
@@ -45,24 +50,32 @@ class EpochTimes:
     def __iter__(self):
         return (self[i] for i in range(len(self)))
 
-    def shifted(self, epoch, offset_s):
-        """The epoch's window moved by `offset_s` seconds (continuous scrolling). The
-        shift itself stops at the recording's ends, so the window keeps its width instead
-        of shrinking. The border stays where the epoch is, so the epoch borders move
-        through the panel while scrolling."""
+    def window(self, epoch, offset_s=0.0, zoom=1.0):
+        """The epoch's window moved by `offset_s` seconds (continuous scrolling) and
+        stretched by `zoom` around its centre. The shift itself stops at the recording's
+        ends, so the window keeps its width instead of shrinking. The border stays where
+        the epoch is, so the epoch borders move through the panel while scrolling."""
         start, end = int(self.starts[epoch]), int(self.ends[epoch])
         limit = int(self.ends[-1])
         shift = int(round(offset_s * self.srate))
         shift = min(max(shift, -start), limit - end)
-        indices = np.arange(start + shift, end + shift)
+        start, end = start + shift, end + shift
+        if zoom != 1.0:
+            grow = int(round((end - start) * zoom)) - (end - start)
+            start = max(0, start - grow // 2)
+            end = min(limit, end + grow - grow // 2)
+            end = max(end, start + 1)
+        indices = np.arange(start, end)
         return indices / self.srate, indices, self.borders[epoch]
 
 
 def epoch_window(times_and_indices, epoch, offset_s=0.0):
-    """(times, indices, border) shown for `epoch`, scrolled by `offset_s` seconds."""
-    if not offset_s:
+    """(times, indices, border) shown for `epoch`, scrolled by `offset_s` seconds and
+    stretched by the display's `view_zoom`."""
+    zoom = getattr(times_and_indices, "view_zoom", 1.0)
+    if not offset_s and zoom == 1.0:
         return times_and_indices[epoch]
-    return times_and_indices.shifted(epoch, offset_s)
+    return times_and_indices.window(epoch, offset_s, zoom)
 
 
 def turn_into_epochs(npoints, epolen, srate, extend_l, extend_r):

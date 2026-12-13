@@ -118,19 +118,20 @@ class TFWidget(QWidget):
         norm_stats : TfNormStats
             Night-wide per-frequency power statistics, on the `freqs` grid.
         tf_cache : dict or None
-            Per-epoch cache of the raw Morlet power, keyed by (epoch, offset) and owned
-            by the caller, cleared whenever a setting it depends on changes. A hit skips
-            the wavelet convolution; a miss computes it and stores it (scrolled windows
-            are computed but never stored). None disables caching.
+            Per-epoch cache of the raw Morlet power, keyed by (epoch, offset, zoom) and
+            owned by the caller, cleared whenever a setting it depends on changes. A hit
+            skips the wavelet convolution; a miss computes it and stores it (scrolled or
+            zoomed windows are computed but never stored). None disables caching.
         """
         epoch_times, epoch_indices, _ = epoch_window(times_and_indices, this_epoch, offset_s)
         freqs_for_compute = display_freqs(freqs, settings.freq_scale)
 
         # --- compute power on the full extended epoch signal, reusing a cached
-        # result for this epoch when the caller's cache still holds one. A scrolled
-        # window (offset_s) is its own key, so continuous scrolling neither reads nor
+        # result for this epoch when the caller's cache still holds one. A scrolled or
+        # zoomed window is its own key, so continuous scrolling neither reads nor
         # overwrites the epoch's own entry ------------------------------------
-        cache_key = (this_epoch, round(offset_s, 3))
+        zoom = getattr(times_and_indices, "view_zoom", 1.0)
+        cache_key = (this_epoch, round(offset_s, 3), round(zoom, 3))
         if tf_cache is not None and cache_key in tf_cache:
             power_ext = tf_cache[cache_key]
         else:
@@ -138,7 +139,7 @@ class TFWidget(QWidget):
             normalize = settings.display_mode == "Z-Standardized Power"
             power_ext = compute_morlet_tf(signal, settings.srate, freqs_for_compute,
                                           L2normalize=normalize)  # (n_freqs, n_ext)
-            if tf_cache is not None and not offset_s:
+            if tf_cache is not None and not offset_s and zoom == 1.0:
                 tf_cache[cache_key] = power_ext
 
         # Nothing that the drawn image depends on changed: the panel is already right.
@@ -146,7 +147,7 @@ class TFWidget(QWidget):
         # normalisation and image upload of a full epoch every time. The arrays are
         # compared by identity: their owner rebuilds them (never edits them in place)
         # whenever a setting they depend on changes.
-        shown = (this_epoch, offset_s, settings)
+        shown = (this_epoch, offset_s, zoom, settings)
         if (shown == self._shown_key and power_ext is self._shown_power
                 and freqs is self._shown_freqs and norm_stats.median is self._shown_norm):
             return

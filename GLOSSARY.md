@@ -89,13 +89,21 @@ _Avoid_: navigation bar (that is the icon bar on the left), navigation slider, t
 How far the signal panel is scrolled away from the epoch-aligned window, in seconds. Arrow keys and stage keys snap it back to zero before they navigate or score; the epoch counter, stage badge and epoch indicators follow the epoch in the middle of the panel while it is not zero.
 _Avoid_: scroll position, pan
 
+**View zoom**:
+How much longer or shorter than the epoch (plus its extension) the signal panel draws, set with [Ctrl]+wheel. Visualisation only: the epoch grid, the scoring and every analysis keep the configured epoch length, and the next staging or arrow key snaps the window back to it, together with the view offset.
+_Avoid_: epoch length (that is the configured one), time zoom
+
 **Session clock**:
 The clock in the right corner of the menu bar counting how long the open recording has been on screen (hh:mm:ss). Restarts with every imported recording.
 _Avoid_: timer, stopwatch
 
 **Aperiodic slope**:
-The slope of the aperiodic (1/f) background of an epoch's power spectrum, computed with FLAT (the 2–24 Hz baseline slope). Shown [min max] scaled as the magenta curve over the spectrogram panel.
+The slope of the aperiodic (1/f) background of an epoch's power spectrum, computed with FLAT (the 2–24 Hz baseline slope). Shown [min max] scaled as the curve over the spectrogram panel, in the REM stage colour; the spectrogram's right axis carries its whole values in the same colour.
 _Avoid_: exponent, 1/f slope
+
+**Aperiodic baseline**:
+The 1/f background spectrum FLAT fits to an epoch (NaN outside 0.3–45 Hz). Subtracting it in the spectrogram (configuration, Spectrogram tab) draws log10 power − log10 baseline, i.e. FLAT's flattened spectrum. Switching the subtraction on or off sets the colorbar limits to the 5th and 95th percentile of what is then drawn and writes them into the configuration; editing them afterwards works as usual.
+_Avoid_: 1/f fit, trend
 
 ### Filtering
 

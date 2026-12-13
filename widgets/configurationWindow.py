@@ -554,6 +554,8 @@ class SpectrogramConfiguration(QDialog):
         self.width_label = _label_width(self)
         self.spinboxes = {}
         self.optionboxes = {}
+        self.checkboxes = {}
+        self._general_config = general_config
 
         # Description
         description = QLabel(
@@ -628,8 +630,36 @@ class SpectrogramConfiguration(QDialog):
 
         form_layout.addRow(_colormap_row(self, general_config, "Spectrogram_colormap", SPECTROGRAM_COLORMAPS))
 
+        # Aperiodic slope: show the curve, and/or divide the spectrum by its baseline
+        slope_label = QLabel("Aperiodic slope")
+        slope_label.setAlignment(Qt.AlignRight)
+        slope_label.setFixedWidth(self.width_label)
+        show_slope = QCheckBox("Show curve", self)
+        show_slope.setChecked(general_config.get("Spectrogram_show_aperiodic_slope", True))
+        show_slope.stateChanged.connect(lambda _=None: self.apply_changes(general_config))
+        self.checkboxes["Spectrogram_show_aperiodic_slope"] = show_slope
+        subtract_slope = QCheckBox("Subtract from power (colorbar limits automatic)", self)
+        subtract_slope.setChecked(general_config.get("Spectrogram_subtract_aperiodic", False))
+        subtract_slope.stateChanged.connect(lambda _=None: self.apply_changes(general_config))
+        self.checkboxes["Spectrogram_subtract_aperiodic"] = subtract_slope
+        slope_row = QHBoxLayout()
+        slope_row.addWidget(slope_label)
+        slope_row.addWidget(show_slope)
+        slope_row.addWidget(subtract_slope)
+        slope_row.addStretch(1)
+        form_layout.addRow(slope_row)
+
         layout.addLayout(form_layout)
         layout.addStretch(1)
+
+    def show_power_limits(self, levels):
+        """Colorbar limits that were set automatically (the aperiodic background was
+        subtracted): shown in the spinboxes, so that the user can overwrite them."""
+        self._general_config["Spectrogram_power_limits"] = list(levels)
+        for spinbox, value in zip(self.spinboxes.get("Spectrogram_power_limits", []), levels):
+            spinbox.blockSignals(True)
+            spinbox.setValue(value)
+            spinbox.blockSignals(False)
 
     def apply_changes(self, general_config):
         old_config = copy.deepcopy(general_config)
@@ -643,6 +673,8 @@ class SpectrogramConfiguration(QDialog):
         for id, optionbox_list in self.optionboxes.items():
             for optionbox in optionbox_list:
                 general_config[id] = optionbox.currentText()
+        for id, checkbox in self.checkboxes.items():
+            general_config[id] = checkbox.isChecked()
         changed_config_settings = self.config_keys_which_changed(old_config, general_config)
         self.changesMade.emit(changed_config_settings)
 

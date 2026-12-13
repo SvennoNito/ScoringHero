@@ -108,8 +108,8 @@ class MyMainWindow(QtWidgets.QMainWindow):
         self.setObjectName("ScoringHero")
         self.resize(800, 600)
         self.ui = ui
-        self.ui.version = [int(x) for x in _pkg_version("scoringhero").split(".")]
-        self.setWindowTitle(f"Scoring Hero v.{self.ui.version[0]}.{self.ui.version[1]}.{self.ui.version[2]}")
+        self.ui.version = _pkg_version("scoringhero")  # as published, prerelease suffix included
+        self.setWindowTitle(f"Scoring Hero v.{self.ui.version}")
 
     def closeEvent(self, event):
         if self.ui.scoring is None:
@@ -233,6 +233,9 @@ class Ui_MainWindow(QMainWindow):
 
 if __name__ == "__main__":
     print_welcome_banner()
+    # Windows logs "Unable to open monitor interface ..." for virtual or disconnected
+    # displays (RDP, headless); it says nothing about the recording or the GUI.
+    QLoggingCategory.setFilterRules("qt.qpa.screen.warning=false")
     if sys.platform == "win32":
         # Own taskbar identity, so Windows shows our icon instead of grouping under python.exe
         import ctypes
