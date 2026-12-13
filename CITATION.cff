@@ -28,6 +28,6 @@ keywords:
   - Event labels
   - EEG
 license: AGPL-3.0-only
-commit: d313c1120ed154dcec98676fde696467c887a0d3
-version: 0.3.4pre1
-date-released: '2026-11-11'
+commit: 298f36fcbdc9529b5a91f0182b090dbb152af121
+version: 0.3.4pre2
+date-released: '2026-12-13'
