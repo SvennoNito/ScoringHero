@@ -4,6 +4,8 @@ from datetime import datetime
 from scoring_model.scoring import stage_digit
 from scoring_model.statistics import sleep_statistics
 from utilities.clock_time_format import parse_start_time, format_clock_time
+from eeg.datatypes import resolve_scoring_path
+from scoring_model.provenance import describe, read_meta
 from PySide6.QtWidgets import (
     QFileDialog, QMessageBox, QDialog, QVBoxLayout, QHBoxLayout,
     QGroupBox, QCheckBox, QPushButton, QRadioButton, QButtonGroup, QLabel, QLineEdit,
@@ -34,11 +36,16 @@ class _ReportOptionsDialog(QDialog):
         layout.setSpacing(10)
 
         general_group = QGroupBox("General")
-        general_layout = QHBoxLayout()
-        general_layout.addWidget(QLabel("Name:"))
+        general_layout = QVBoxLayout()
+        name_row = QHBoxLayout()
+        name_row.addWidget(QLabel("Name:"))
         self.le_filename = QLineEdit()
         self.le_filename.setText(os.path.basename(ui.filename) if ui.filename else "")
-        general_layout.addWidget(self.le_filename)
+        name_row.addWidget(self.le_filename)
+        general_layout.addLayout(name_row)
+        self.cb_version = QCheckBox("ScoringHero version of the scoring file")
+        self.cb_version.setChecked(True)
+        general_layout.addWidget(self.cb_version)
         general_group.setLayout(general_layout)
         layout.addWidget(general_group)
 
@@ -190,7 +197,8 @@ class _ReportOptionsDialog(QDialog):
             "hyp_line": self.cb_hyp_line.isChecked(),
             "hyp_colors": hyp_colors,
             "spectrogram": self.cb_spectrogram.isChecked(),
-            "sleep_stats": self.cb_sleep_stats.isChecked(),
+            "show_version": self.cb_version.isChecked(),
+            "hypnogram": self.cb_hypnogram.isChecked(),
             "stage_distribution": self.cb_stage_distribution.isChecked(),
             "latencies": self.cb_latencies.isChecked(),
             "awakenings": self.cb_awakenings.isChecked(),
@@ -214,7 +222,8 @@ class _ReportOptionsDialog(QDialog):
             tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
             tmp.close()
             self._preview_files.append(tmp.name)
-            _create_pdf_report(tmp.name, hypnogram_img, spectrogram_img, trace_img, stats_text, report_filename)
+            _create_pdf_report(tmp.name, hypnogram_img, spectrogram_img, trace_img, stats_text,
+                               report_filename, _version_line(ui, options))
             QDesktopServices.openUrl(QUrl.fromLocalFile(tmp.name))
         except Exception as e:
             QMessageBox.critical(self, "Preview Error", f"Failed to generate preview:\n{str(e)}")
@@ -273,10 +282,21 @@ def export_sleep_report(ui):
         stats_text = _calculate_sleep_statistics(ui.scoring, options) if any_stats else None
 
         report_filename = options["filename"] or None
-        _create_pdf_report(filepath, hypnogram_img, spectrogram_img, trace_img, stats_text, report_filename)
+        _create_pdf_report(filepath, hypnogram_img, spectrogram_img, trace_img, stats_text,
+                           report_filename, _version_line(ui, options))
         QMessageBox.information(ui, "Success", f"Sleep report saved to:\n{filepath}")
     except Exception as e:
         QMessageBox.critical(ui, "Error", f"Failed to generate report:\n{str(e)}")
+
+
+def _version_line(ui, options):
+    """Header line naming the ScoringHero version of the scoring file on disk, or None
+    when the option is off. Read from the file, not from the running app: for a scoring
+    not saved in this session the file is what the reader has."""
+    if not options.get("show_version"):
+        return None
+    path = resolve_scoring_path(ui.filename) if ui.filename else None
+    return describe(read_meta(path) if path else {})
 
 
 _REPORT_FIG_SIZE = (12, 2.5)
@@ -640,7 +660,8 @@ def _create_eeg_trace(ui, options):
     return img
 
 
-def _create_pdf_report(filepath, hypnogram_img, spectrogram_img, trace_img, stats_text, report_filename=None):
+def _create_pdf_report(filepath, hypnogram_img, spectrogram_img, trace_img, stats_text,
+                       report_filename=None, version_line=None):
     page_width, page_height = letter
     c = canvas.Canvas(filepath, pagesize=letter)
 
@@ -685,6 +706,10 @@ def _create_pdf_report(filepath, hypnogram_img, spectrogram_img, trace_img, stat
             c.setFont("Helvetica", 10)
             c.drawString(left_x, current_y, report_filename)
             current_y -= 0.25 * inch
+        if version_line:
+            c.setFont("Helvetica", 8)
+            c.drawString(left_x, current_y, version_line)
+            current_y -= 0.2 * inch
 
         current_y -= 0.1 * inch
 

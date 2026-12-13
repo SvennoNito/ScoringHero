@@ -178,7 +178,7 @@ An epoch where the primary scoring and the comparison scoring have different sta
 The stage of every epoch of a recording; events are not part of it. The scoring file stores a scoring together with the events.
 
 **Scoring file**:
-The ScoringHero file holding a recording's scoring and events, saved next to the recording as `<recording>.scoring.json`. A plain `<recording>.json` from older versions is still read as a scoring file if it is one; anything else of that name (e.g. a BIDS sidecar) is not a scoring file.
+The ScoringHero file holding a recording's scoring, events and provenance meta (which ScoringHero version saved it, and when), saved next to the recording as `<recording>.scoring.json`. A plain `<recording>.json` from older versions is still read as a scoring file if it is one; anything else of that name (e.g. a BIDS sidecar) is not a scoring file.
 _Avoid_: JSON file, scoring JSON, sidecar
 
 ### Releases

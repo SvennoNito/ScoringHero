@@ -260,7 +260,7 @@ Epoch-count and stage-name mismatches are checked for every format: one extra/mi
 <details>
 <summary><strong>Native JSON schema</strong></summary>
 
-Saved next to the EEG as `{filename}.scoring.json`: `[ <stages>, <annotations> ]`. A plain `{filename}.json` from older versions is still read as a scoring file if it is one (e.g. not a physio BIDS sidecar of the same name); anything else of that name is not a scoring file.
+Saved next to the EEG as `{filename}.scoring.json`: `[ <stages>, <annotations>, <meta> ]`. A plain `{filename}.json` from older versions is still read as a scoring file if it is one (e.g. not a physio BIDS sidecar of the same name); anything else of that name is not a scoring file.
 
 ```json
 {"epoch": 1, "start": 0, "end": 30, "stage": "N2", "digit": -2,
@@ -272,6 +272,13 @@ Saved next to the EEG as `{filename}.scoring.json`: `[ <stages>, <annotations> ]
 {"key": "A", "event": "Spindle", "digit": 0, "counter": 3, "epoch": 7, "start": 195.2, "end": 196.8}
 ```
 `digit` is the event type 0–12 (0 = Artefact, 1–12 = `F1`–`F12`).
+
+```json
+{"format": 1, "app": "ScoringHero", "version": "0.3.4pre1", "saved": "2026-12-13T14:22:38+01:00",
+ "history": [{"version": "0.3.3", "saved": "2026-11-02T09:11:00+01:00"},
+             {"version": "0.3.4pre1", "saved": "2026-12-13T14:22:38+01:00"}]}
+```
+`meta` records which ScoringHero version wrote the file; `history` has one entry per save (oldest first, last 50 kept), so a scoring edited across releases keeps the whole chain. Files written before this existed have only two elements and no recoverable version.
 
 </details>
 

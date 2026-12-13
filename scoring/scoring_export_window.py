@@ -2,6 +2,7 @@ import os
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 from eeg.datatypes import scoring_path, strip_scoring_suffix
 from scoring_model.formats import FORMATS
+from scoring_model.provenance import next_meta
 
 
 def scoring_export_window(ui):
@@ -27,6 +28,10 @@ def export_scoring(ui, format_name):
     if not path:
         return
     try:
-        fmt.writer(ui.scoring, path)
+        # A ScoringHero export is a scoring file too: stamp it with the running version.
+        if format_name == "scoringhero":
+            fmt.writer(ui.scoring, path, meta=next_meta())
+        else:
+            fmt.writer(ui.scoring, path)
     except Exception as e:
         QMessageBox.critical(ui, "Error", f"An error occurred while writing the export file\n{path}:\n\n{e}")

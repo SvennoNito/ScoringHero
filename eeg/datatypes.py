@@ -46,7 +46,7 @@ def strip_scoring_suffix(ui, path):
 def resolve_scoring_path(prefix):
     """Which scoring file to load for the recording at `prefix`, or None.
     "<prefix>.scoring.json" wins if it exists; otherwise a legacy "<prefix>.json"
-    is used, but only if it is a ScoringHero scoring (the same [records, events]
+    is used, but only if it is a ScoringHero scoring (the same [records, events(, meta)]
     shape check the loader uses) -- a BIDS sidecar or any other JSON of that name
     is skipped silently. If both exist and the legacy file is also valid, a
     console note names both. Shared by "Open" and the sleep report script, so old

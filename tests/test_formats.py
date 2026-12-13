@@ -193,6 +193,21 @@ def test_scoringhero_writer_writes_records_and_given_events(tmp_path):
     assert to_scoring(load("scoringhero", p), 30).to_records() == s.to_records()
 
 
+def test_scoringhero_meta_is_written_as_third_element_and_read_back(tmp_path):
+    p = tmp_path / "a.json"
+    FORMATS["scoringhero"].writer(scoring_of(STAGES), str(p), meta={"version": "9.9"})
+    assert json.loads(p.read_text())[2] == {"version": "9.9"}
+    assert load("scoringhero", p).meta == {"version": "9.9"}
+
+
+def test_scoringhero_file_without_meta_loads_with_empty_meta(tmp_path):
+    p = tmp_path / "a.json"
+    p.write_text(json.dumps([scoring_of(STAGES).to_records(), []]))
+    loaded = load("scoringhero", p)
+    assert loaded.meta == {}
+    assert loaded.stages == STAGES
+
+
 def test_scoringhero_file_opens_with_probabilities_and_unscored_artefact_epoch_intact(tmp_path):
     s = Scoring(3, 30)
     s.set(0, "N2", "NIDRA (m)", 0.9, ["C3"], probabilities={"Wake": 0.1, "N2": 0.9})

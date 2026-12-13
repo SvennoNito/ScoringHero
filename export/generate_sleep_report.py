@@ -36,6 +36,7 @@ from reportlab.pdfgen import canvas
 from PIL import Image
 
 from eeg.datatypes import SCORING_SUFFIX, LEGACY_SCORING_SUFFIX, resolve_scoring_path
+from scoring_model.provenance import describe
 
 # =============================================================================
 #  OPTIONS  — set these before running
@@ -70,6 +71,7 @@ SHOW_STAGE_DIST  = True            # stage distribution table
 SHOW_LATENCIES   = True            # N2 / N3 / REM latency
 SHOW_AWAKENINGS  = True            # N2/N3/REM → Wake transitions
 SHOW_AROUSALS    = True            # N2/N3/REM → N1 transitions
+SHOW_SCORINGHERO_VERSION = True    # header line: which ScoringHero version wrote the scoring file
 
 # =============================================================================
 #  LAYOUT CONSTANTS  (match export_sleep_report.py exactly)
@@ -493,7 +495,7 @@ def calculate_sleep_statistics(stages, epoch_length_s, options):
     return '\n'.join(lines)
 
 
-def create_pdf_report(filepath, hypnogram_img, spectrogram_img, trace_img, stats_text, report_name=None, stats_new_page=False, show_awakenings=False, show_stimuli=False):
+def create_pdf_report(filepath, hypnogram_img, spectrogram_img, trace_img, stats_text, report_name=None, stats_new_page=False, show_awakenings=False, show_stimuli=False, version_line=None):
     page_w, page_h = letter
     c = canvas.Canvas(filepath, pagesize=letter)
 
@@ -522,6 +524,10 @@ def create_pdf_report(filepath, hypnogram_img, spectrogram_img, trace_img, stats
             c.setFont('Helvetica', 10)
             c.drawString(left_x, current_y, report_name)
             current_y -= 0.25 * inch
+        if version_line:
+            c.setFont('Helvetica', 8)
+            c.drawString(left_x, current_y, version_line)
+            current_y -= 0.2 * inch
         current_y -= 0.1 * inch
 
         if hypnogram_img is not None:
@@ -606,7 +612,9 @@ def process_file(edf_file, scoring_file, output_pdf, report_name):
     print(f'Loading scoring: {scoring_file}')
     with open(scoring_file) as f:
         raw = json.load(f)
-    stages = raw[0]     # raw = [stages_array, annotations_array]
+    stages = raw[0]     # raw = [stages_array, annotations_array(, provenance meta)]
+    version_line = describe(raw[2] if len(raw) > 2 and isinstance(raw[2], dict) else {}) \
+        if SHOW_SCORINGHERO_VERSION else None
 
     for i in range(len(stages), n_epochs):
         stages.append({
@@ -693,7 +701,8 @@ def process_file(edf_file, scoring_file, output_pdf, report_name):
     create_pdf_report(output_pdf, hypnogram_img, spectrogram_img, trace_img, stats_text, report_name,
                       stats_new_page=stats_new_page,
                       show_awakenings=options['hyp_mark_awakenings'],
-                      show_stimuli=options['hyp_mark_stimuli'])
+                      show_stimuli=options['hyp_mark_stimuli'],
+                      version_line=version_line)
     print(f'Report saved: {output_pdf}')
 
 

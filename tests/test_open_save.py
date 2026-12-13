@@ -19,11 +19,15 @@ def _json(path):
 
 
 def test_example_file_round_trips_unchanged(loaded_ui):
+    """Stages and events are byte-identical after a save; the provenance meta is not:
+    every save stamps the running version and appends to the history."""
     path = f"{loaded_ui.filename}.scoring.json"
     before = _json(path)
     loaded_ui.save_scoring()
-    assert _json(path) == before
+    after = _json(path)
+    assert after[:2] == before[:2]
     assert loaded_ui.scoring.to_records() == before[0]
+    assert after[2]["app"] == "ScoringHero" and after[2]["history"][-1]["version"] == after[2]["version"]
 
 
 def test_events_are_kept_on_save(loaded_ui):
@@ -31,7 +35,7 @@ def test_events_are_kept_on_save(loaded_ui):
     events = _json(path)[1]
     loaded_ui.scoring.set(0, "N2", "human")
     loaded_ui.save_scoring()
-    records, saved_events = _json(path)
+    records, saved_events = _json(path)[:2]
     assert saved_events == events and records[0]["stage"] == "N2" and records[0]["digit"] == -2
 
 

@@ -20,6 +20,7 @@ from .scoring import STAGE_DIGITS, UNSCORED, Scoring, unknown_stages
 class Loaded:
     records: list  # per epoch dicts as in Scoring.to_records; only the keys the format has
     events: list = field(default_factory=list)  # ScoringHero only: the file's event dicts
+    meta: dict = field(default_factory=dict)  # ScoringHero only: provenance (see provenance.py)
     artefact_flags: list = field(default_factory=list)  # Sleeptrip only: per-epoch 0/1 column
     unrecognised: list = field(default_factory=list)  # unknown stage names / unparsable rows, in file order
 
@@ -49,26 +50,34 @@ def _invert(table):
     return {stage: code for code, stage in table.items()}
 
 
-# ---- ScoringHero (.json: [records, events]) -------------------------------------
+# ---- ScoringHero (.json: [records, events, meta]) -------------------------------
 
 
 def load_scoringhero(path):
     """Reads the records of the shared file as they are (probabilities, and the fields of
     unscored epochs, included); events are returned untouched. The stored digit is
-    ignored: the stage name wins. Unknown stage names are listed."""
+    ignored: the stage name wins. Unknown stage names are listed. The third element
+    (provenance meta) is optional: files written before it existed have two elements."""
     with open(path, "r") as file:
         data = json.load(file)
-    if not (isinstance(data, list) and len(data) == 2):
-        raise ValueError(f"'{path}' is not a ScoringHero scoring file: expected [records, events].")
-    records, events = data
-    return Loaded(records, events=events, unrecognised=unknown_stages(records))
+    if not (isinstance(data, list) and len(data) in (2, 3)):
+        raise ValueError(
+            f"'{path}' is not a ScoringHero scoring file: expected [records, events] or "
+            "[records, events, meta]."
+        )
+    records, events = data[0], data[1]
+    meta = data[2] if len(data) == 3 and isinstance(data[2], dict) else {}
+    return Loaded(records, events=events, meta=meta, unrecognised=unknown_stages(records))
 
 
-def write_scoringhero(scoring, path, events=()):
-    """Records conversion only: writes [to_records(), events] in the app's JSON layout.
-    The caller owns the shared stage-and-event file and must pass the events to keep."""
+def write_scoringhero(scoring, path, events=(), meta=None):
+    """Records conversion only: writes [to_records(), events, meta] in the app's JSON
+    layout (the two-element layout when no meta is given, as for an export of a scoring
+    the app did not produce). The caller owns the shared stage-and-event file and must
+    pass the events to keep, and builds the meta (scoring_model.provenance)."""
+    data = [scoring.to_records(), list(events)] + ([meta] if meta else [])
     with open(path, "w") as file:
-        json.dump([scoring.to_records(), list(events)], file, indent=1)
+        json.dump(data, file, indent=1)
 
 
 # ---- Zurich VIS (.vis) -----------------------------------------------------------
