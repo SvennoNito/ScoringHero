@@ -1,0 +1,1019 @@
+diff --git a/GLOSSARY.md b/GLOSSARY.md
+index c34e6e6..6ecd3b7 100644
+--- a/GLOSSARY.md
++++ b/GLOSSARY.md
+@@ -178,7 +178,7 @@ An epoch where the primary scoring and the comparison scoring have different sta
+ The stage of every epoch of a recording; events are not part of it. The scoring file stores a scoring together with the events.
+ 
+ **Scoring file**:
+-The ScoringHero file holding a recording's scoring, events and provenance meta (which ScoringHero version saved it, and when), saved next to the recording as `<recording>.scoring.json`. A plain `<recording>.json` from older versions is still read as a scoring file if it is one; anything else of that name (e.g. a BIDS sidecar) is not a scoring file.
++The ScoringHero file holding a recording's scoring, events and provenance meta (which ScoringHero version saved it, and when), saved next to the recording as `<recording>.scoring.json`. A plain `<recording>.json` from older versions is still read as a scoring file if it is one; anything else of that name (e.g. a BIDS sidecar) is not a scoring file. A stage edit is written shortly after it is made (at most one write per 150 ms, so a held stage key does not rewrite the file between two epochs) and at the latest when the window closes.
+ _Avoid_: JSON file, scoring JSON, sidecar
+ 
+ ### Releases
+diff --git a/README.md b/README.md
+index 6e9a50c..bed450e 100644
+--- a/README.md
++++ b/README.md
+@@ -200,7 +200,7 @@ Predictions are imported as a scoring you can review, correct and export.
+ 
+ | Key | Action |
+ |-----|--------|
+-| `W`/`0` `1` `2` `3` `R`/`5` `I` | Score Wake / N1 / N2 / N3 / REM / Inconclusive |
++| `W`/`0` `1` `2` `3` `R`/`5` `I` | Score Wake / N1 / N2 / N3 / REM / Inconclusive, then move to the next epoch (the stage written is shown only on the last epoch, where the view stays) |
+ | `Delete` / `Q` | Clear score / toggle uncertain |
+ | `A`, `F1`–`F12` | Mark drawn region as event; hold + click relabels |
+ | `Backspace` | Erase events in drawn selection |
+diff --git a/autoscoring/open_gssc_window.py b/autoscoring/open_gssc_window.py
+index df20978..182cfa0 100644
+--- a/autoscoring/open_gssc_window.py
++++ b/autoscoring/open_gssc_window.py
+@@ -4,13 +4,19 @@ from PySide6.QtWidgets import (
+ )
+ from PySide6.QtCore import Qt, QTimer
+ 
+-try:
+-    from mne import create_info
+-    from .mne_raw import raw_array
+-    from gssc.infer import EEGInfer
+-    _GSSC_AVAILABLE = True
+-except ImportError:
+-    _GSSC_AVAILABLE = False
++# Heavy deps (mne, gssc -> torch) are imported on first use, not at startup.
++_GSSC = None
++
++
++def _load_gssc():
++    """Return (create_info, raw_array, EEGInfer); raises ImportError if missing."""
++    global _GSSC
++    if _GSSC is None:
++        from mne import create_info
++        from .mne_raw import raw_array
++        from gssc.infer import EEGInfer
++        _GSSC = (create_info, raw_array, EEGInfer)
++    return _GSSC
+ 
+ from widgets import GsscWindow
+ from .autoscore_results import apply_gssc
+@@ -18,7 +24,9 @@ from .staging_dialogs import ask_staging_options
+ from utilities.hypnogram_data import hypnogram_data
+ 
+ def open_gssc_window(ui):
+-    if not _GSSC_AVAILABLE:
++    try:
++        _load_gssc()
++    except ImportError:
+         QMessageBox.information(
+             None,
+             "GSSC not installed",
+@@ -45,100 +53,103 @@ def _after_gssc_settings(ui, settings):
+     _run_gssc(ui, settings, mode, overwrite_stages)
+ 
+ 
+-if _GSSC_AVAILABLE:
+-    def _patched_loudest_vote(logits):
+-        """Reimplements gssc's loudest_vote and also captures per-epoch softmax probabilities."""
+-        import torch
+-        from torch.nn import NLLLoss, Softmax
+-
+-        loss_func = NLLLoss(reduction="none")
+-        logits_t = torch.FloatTensor(np.array(logits))
+-        entrs = torch.zeros(logits_t.shape[:2])
+-        for idx in range(len(logits_t)):
+-            targs = torch.LongTensor(np.argmax(logits_t[idx].numpy(), axis=-1))
+-            entrs[idx] = loss_func(logits_t[idx], targs)
+-        min_inds = np.argmin(entrs.numpy(), axis=0)
+-        min_logits = logits_t[min_inds, np.arange(logits_t.shape[1])]
+-        out_infs = np.array(np.argmax(min_logits.numpy(), axis=1))
+-
+-        # Compute softmax probabilities from the winning logits
+-        probs = Softmax(dim=-1)(min_logits).detach().numpy()
+-        _patched_loudest_vote._last_probs = probs  # shape [n_epochs, 5]
+-
+-        return out_infs
+-
+-    def _run_gssc(ui, settings, mode, overwrite_stages=None):
+-        progress = QProgressDialog("Running GSSC...", None, 0, 0)
+-        progress.setWindowTitle("Auto Score (GSSC)")
+-        progress.setWindowModality(Qt.WindowModal)
+-        progress.setCancelButton(None)
+-        progress.setMinimumDuration(0)
+-        progress.show()
+-        progress.raise_()
+-        QApplication.processEvents()
+-        QTimer.singleShot(0, lambda: _execute_gssc(ui, settings, mode, overwrite_stages, progress))
++def _patched_loudest_vote(logits):
++    """Reimplements gssc's loudest_vote and also captures per-epoch softmax probabilities."""
++    import torch
++    from torch.nn import NLLLoss, Softmax
++
++    loss_func = NLLLoss(reduction="none")
++    logits_t = torch.FloatTensor(np.array(logits))
++    entrs = torch.zeros(logits_t.shape[:2])
++    for idx in range(len(logits_t)):
++        targs = torch.LongTensor(np.argmax(logits_t[idx].numpy(), axis=-1))
++        entrs[idx] = loss_func(logits_t[idx], targs)
++    min_inds = np.argmin(entrs.numpy(), axis=0)
++    min_logits = logits_t[min_inds, np.arange(logits_t.shape[1])]
++    out_infs = np.array(np.argmax(min_logits.numpy(), axis=1))
++
++    # Compute softmax probabilities from the winning logits
++    probs = Softmax(dim=-1)(min_logits).detach().numpy()
++    _patched_loudest_vote._last_probs = probs  # shape [n_epochs, 5]
++
++    return out_infs
++
++
++def _run_gssc(ui, settings, mode, overwrite_stages=None):
++    progress = QProgressDialog("Running GSSC...", None, 0, 0)
++    progress.setWindowTitle("Auto Score (GSSC)")
++    progress.setWindowModality(Qt.WindowModal)
++    progress.setCancelButton(None)
++    progress.setMinimumDuration(0)
++    progress.show()
++    progress.raise_()
++    QApplication.processEvents()
++    QTimer.singleShot(0, lambda: _execute_gssc(ui, settings, mode, overwrite_stages, progress))
++
++
++def _execute_gssc(ui, settings, mode, overwrite_stages, progress):
++    try:
++        create_info, raw_array, EEGInfer = _load_gssc()
++
++        # Build MNE Raw from ui.eeg_data
++        ch_names = [ch["Channel_name"] for ch in ui.config[1]]
++        sfreq = ui.config[0]["Sampling_rate_hz"]
++        info = create_info(ch_names=ch_names, sfreq=sfreq, ch_types="eeg")
+ 
+-    def _execute_gssc(ui, settings, mode, overwrite_stages, progress):
++        raw = raw_array(ui.eeg_data_display, info)
++
++        # Run GSSC inference
++        # PyTorch 2.6 changed the default of weights_only to True, but GSSC's
++        # model files require weights_only=False to load. Patch torch.load
++        # temporarily while EEGInfer loads its networks.
++        import torch
++        _orig_torch_load = torch.load
++        def _torch_load_compat(*args, **kwargs):
++            kwargs.setdefault("weights_only", False)
++            return _orig_torch_load(*args, **kwargs)
++        torch.load = _torch_load_compat
++        try:
++            eeginfer = EEGInfer(use_cuda=False)
++        finally:
++            torch.load = _orig_torch_load
++
++        # Monkey-patch loudest_vote to capture per-epoch probabilities
++        import gssc.infer as _gssc_infer_mod
++        _orig_loudest_vote = _gssc_infer_mod.loudest_vote
++        _gssc_infer_mod.loudest_vote = _patched_loudest_vote
++        _patched_loudest_vote._last_probs = None
+         try:
+-            # Build MNE Raw from ui.eeg_data
+-            ch_names = [ch["Channel_name"] for ch in ui.config[1]]
+-            sfreq = ui.config[0]["Sampling_rate_hz"]
+-            info = create_info(ch_names=ch_names, sfreq=sfreq, ch_types="eeg")
+-
+-            raw = raw_array(ui.eeg_data_display, info)
+-
+-            # Run GSSC inference
+-            # PyTorch 2.6 changed the default of weights_only to True, but GSSC's
+-            # model files require weights_only=False to load. Patch torch.load
+-            # temporarily while EEGInfer loads its networks.
+-            import torch
+-            _orig_torch_load = torch.load
+-            def _torch_load_compat(*args, **kwargs):
+-                kwargs.setdefault("weights_only", False)
+-                return _orig_torch_load(*args, **kwargs)
+-            torch.load = _torch_load_compat
+-            try:
+-                eeginfer = EEGInfer(use_cuda=False)
+-            finally:
+-                torch.load = _orig_torch_load
+-
+-            # Monkey-patch loudest_vote to capture per-epoch probabilities
+-            import gssc.infer as _gssc_infer_mod
+-            _orig_loudest_vote = _gssc_infer_mod.loudest_vote
+-            _gssc_infer_mod.loudest_vote = _patched_loudest_vote
+-            _patched_loudest_vote._last_probs = None
+-            try:
+-                gssc_stages, _ = eeginfer.mne_infer(
+-                    raw,
+-                    eeg=settings["eeg"],
+-                    eog=settings["eog"],
+-                    filter=settings["filter"],
+-                )
+-                probs = getattr(_patched_loudest_vote, "_last_probs", None)
+-            finally:
+-                _gssc_infer_mod.loudest_vote = _orig_loudest_vote
+-
+-            channels_used = settings["eeg"] + settings["eog"]
+-            apply_gssc(ui.scoring, gssc_stages, probs, channels_used, mode, overwrite_stages)
+-
+-            # Show "Finished"
+-            progress.setLabelText("Finished")
+-            QApplication.processEvents()
+-
+-            ui.save_scoring()
+-            ui.HypnogramWidget.draw_hypnogram(hypnogram_data(ui))
+-            ui.navigation.paint()
+-
+-            QTimer.singleShot(1500, progress.close)
+-
+-        except Exception as e:
+-            import traceback
+-            tb_str = traceback.format_exc()
+-            progress.close()
+-            QMessageBox.critical(
+-                None,
+-                "GSSC Error",
+-                f"An error occurred while running GSSC:\n\n"
+-                f"{type(e).__name__}: {e}\n\n"
+-                f"Traceback:\n{tb_str}",
++            gssc_stages, _ = eeginfer.mne_infer(
++                raw,
++                eeg=settings["eeg"],
++                eog=settings["eog"],
++                filter=settings["filter"],
+             )
++            probs = getattr(_patched_loudest_vote, "_last_probs", None)
++        finally:
++            _gssc_infer_mod.loudest_vote = _orig_loudest_vote
++
++        channels_used = settings["eeg"] + settings["eog"]
++        apply_gssc(ui.scoring, gssc_stages, probs, channels_used, mode, overwrite_stages)
++
++        # Show "Finished"
++        progress.setLabelText("Finished")
++        QApplication.processEvents()
++
++        ui.save_scoring()
++        ui.HypnogramWidget.draw_hypnogram(hypnogram_data(ui))
++        ui.navigation.paint()
++
++        QTimer.singleShot(1500, progress.close)
++
++    except Exception as e:
++        import traceback
++        tb_str = traceback.format_exc()
++        progress.close()
++        QMessageBox.critical(
++            None,
++            "GSSC Error",
++            f"An error occurred while running GSSC:\n\n"
++            f"{type(e).__name__}: {e}\n\n"
++            f"Traceback:\n{tb_str}",
++        )
+diff --git a/build-win-gssc.bat b/build-win-gssc.bat
+index 5375721..4a99d55 100644
+--- a/build-win-gssc.bat
++++ b/build-win-gssc.bat
+@@ -1,9 +1,16 @@
+ @echo off
+ set UV_PROJECT_ENVIRONMENT=.venv_gssc
+ uv sync --python 3.13 --extra build-win --extra gssc --extra nidra
++
++rem Unpack the onefile payload once per build instead of on every launch: the
++rem cache dir carries a build stamp, so a new build never reuses old files.
++for /f %%i in ('powershell -NoProfile -Command "(Get-Date).ToString('yyyyMMddHHmm')"') do set SHBUILD=%%i
++
+ uv run --python 3.13 python -m nuitka ^
+     --onefile ^
+     --assume-yes-for-downloads ^
++    --onefile-cache-mode=cached ^
++    --onefile-tempdir-spec={CACHE_DIR}/ScoringHero/%SHBUILD% ^
+     --windows-icon-from-ico=icon.ico ^
+     --enable-plugin=pyside6 ^
+     --include-module=decorator ^
+diff --git a/eeg/eeg_import_window.py b/eeg/eeg_import_window.py
+index 7d46e7b..11fc87b 100644
+--- a/eeg/eeg_import_window.py
++++ b/eeg/eeg_import_window.py
+@@ -13,6 +13,7 @@ def eeg_import_window(ui, MainWindow, datatype):
+     if not name_of_eegfiles:
+         return  # Exit the function if no file is selected
+ 
++    ui.flush_scoring()  # pending write of the open recording, before ui.filename moves on
+     primary_file = name_of_eegfiles[0]
+     extra_files = name_of_eegfiles[1:]
+ 
+diff --git a/eeg/load_eeglab.py b/eeg/load_eeglab.py
+index dc4f916..1588525 100644
+--- a/eeg/load_eeglab.py
++++ b/eeg/load_eeglab.py
+@@ -1,8 +1,8 @@
+-import h5py
+-from scipy import io
+ import numpy as np
+ 
+ def load_eeglab(filename_prefix):
++    import h5py
++    from scipy import io
+     # Check if the file is a MATLAB v7.3+ file (HDF5-based)
+     try:
+         with h5py.File(f'{filename_prefix}.mat', 'r') as loaded_file:
+diff --git a/eeg/resample.py b/eeg/resample.py
+index c7ecb58..5896214 100644
+--- a/eeg/resample.py
++++ b/eeg/resample.py
+@@ -1,6 +1,5 @@
+ from fractions import Fraction
+ import numpy as np
+-from scipy.signal import resample_poly
+ 
+ 
+ def resample_to_rate(data, srate, target_srate):
+@@ -9,6 +8,8 @@ def resample_to_rate(data, srate, target_srate):
+     Output length is round(n * target_srate / srate). Returns data unchanged if the
+     rates are equal.
+     """
++    from scipy.signal import resample_poly
++
+     if srate == target_srate:
+         return data
+     ratio = Fraction(target_srate).limit_denominator(1000) / Fraction(srate).limit_denominator(1000)
+diff --git a/event_detection/mt_kcd.py b/event_detection/mt_kcd.py
+index 371f960..2ebb99f 100644
+--- a/event_detection/mt_kcd.py
++++ b/event_detection/mt_kcd.py
+@@ -10,9 +10,7 @@ Parameters that depend on sampling rate are scaled automatically.
+ """
+ 
+ import numpy as np
+-from scipy.signal import butter, filtfilt
+-from scipy.signal.windows import dpss
+-from scipy.ndimage import uniform_filter1d
++
+ 
+ 
+ # ---------------------------------------------------------------------------
+@@ -20,6 +18,7 @@ from scipy.ndimage import uniform_filter1d
+ # ---------------------------------------------------------------------------
+ 
+ def _bandpass(x, sfreq, low=0.3, high=35.0):
++    from scipy.signal import butter, filtfilt
+     nyq = sfreq / 2.0
+     b, a = butter(4, [low / nyq, min(high / nyq, 0.999)], btype="band")
+     return filtfilt(b, a, x)
+@@ -27,6 +26,7 @@ def _bandpass(x, sfreq, low=0.3, high=35.0):
+ 
+ def _cma(x, window):
+     """Central moving average via uniform_filter1d (O(N))."""
++    from scipy.ndimage import uniform_filter1d
+     w = max(1, int(window))
+     return uniform_filter1d(x.astype(float), size=w, mode="nearest")
+ 
+@@ -54,6 +54,8 @@ def _compute_spectrogram(x, sfreq, L, delta_j, delta_f):
+     Returns SG (shape: [R//2+1, J]), J, R.
+     SG values are in dB (10*log10(power + 1)).
+     """
++    from scipy.signal.windows import dpss
++
+     N = len(x)
+     TW = (L * delta_f) / (2.0 * sfreq)
+     K = max(1, int(2 * TW) - 1)
+diff --git a/event_detection/mt_spindle.py b/event_detection/mt_spindle.py
+index c03df01..f0bce3c 100644
+--- a/event_detection/mt_spindle.py
++++ b/event_detection/mt_spindle.py
+@@ -9,12 +9,11 @@ filtered signal.
+ """
+ 
+ import numpy as np
+-from scipy.signal import butter, filtfilt, hilbert
+-from scipy.signal.windows import dpss
+-from scipy.ndimage import uniform_filter1d
++
+ 
+ 
+ def _bandpass(x, sfreq, low=0.3, high=35.0):
++    from scipy.signal import butter, filtfilt
+     nyq = sfreq / 2.0
+     b, a = butter(4, [low / nyq, min(high / nyq, 0.999)], btype="band")
+     return filtfilt(b, a, x)
+@@ -22,6 +21,7 @@ def _bandpass(x, sfreq, low=0.3, high=35.0):
+ 
+ def _cma(x, window):
+     """Central moving average via uniform_filter1d (O(N))."""
++    from scipy.ndimage import uniform_filter1d
+     w = max(1, int(window))
+     return uniform_filter1d(x.astype(float), size=w, mode="nearest")
+ 
+@@ -35,6 +35,8 @@ def _next_pow2(n):
+ 
+ def _compute_spectrogram(x, sfreq, L, delta_j, delta_f):
+     """Multitaper spectrogram. Returns SG in dB (10*log10(power+1)), J, R."""
++    from scipy.signal.windows import dpss
++
+     N = len(x)
+     TW = (L * delta_f) / (2.0 * sfreq)
+     K = max(1, int(2 * TW) - 1)
+@@ -176,6 +178,7 @@ def detect_spindle(
+ 
+     # 4. Sigma-band envelope for boundary detection
+     x_sigma = _bandpass(x, sfreq, low=fmin, high=fmax)
++    from scipy.signal import hilbert
+     envelope = np.abs(hilbert(x_sigma))
+     env_smooth = _cma(envelope, Lsmth)
+     env_backg = _cma(env_smooth, Lbackg)
+diff --git a/export/export_sleep_report.py b/export/export_sleep_report.py
+index 5cbb3e6..39af887 100644
+--- a/export/export_sleep_report.py
++++ b/export/export_sleep_report.py
+@@ -13,15 +13,30 @@ from PySide6.QtWidgets import (
+ )
+ from PySide6.QtGui import QDesktopServices
+ from PySide6.QtCore import QUrl
+-from reportlab.lib.pagesizes import letter
+-from reportlab.lib.units import inch
+-from reportlab.pdfgen import canvas
+ import tempfile
+-from PIL import Image
+-import matplotlib.pyplot as plt
+-from matplotlib.colors import LinearSegmentedColormap
+ import io
+ 
++# Heavy plotting/PDF deps are imported on first report render, not at startup.
++letter = inch = canvas = Image = plt = LinearSegmentedColormap = None
++
++
++def _load_report_deps():
++    global letter, inch, canvas, Image, plt, LinearSegmentedColormap
++    if plt is not None:
++        return
++    from reportlab.lib.pagesizes import letter as _letter
++    from reportlab.lib.units import inch as _inch
++    from reportlab.pdfgen import canvas as _canvas
++    from PIL import Image as _Image
++    import matplotlib.pyplot as _plt
++    from matplotlib.colors import LinearSegmentedColormap as _LSC
++
++    letter, inch, canvas, Image, LinearSegmentedColormap = (
++        _letter, _inch, _canvas, _Image, _LSC,
++    )
++    plt = _plt
++
++
+ 
+ class _ReportOptionsDialog(QDialog):
+     def __init__(self, ui):
+@@ -210,6 +225,7 @@ class _ReportOptionsDialog(QDialog):
+ 
+     def _show_preview(self):
+         try:
++            _load_report_deps()
+             options = self.get_options()
+             ui = self._ui
+             hypnogram_img = _create_hypnogram(ui, options) if options["hypnogram"] else None
+@@ -246,7 +262,7 @@ def update_export_menu_state(ui):
+ 
+ def export_sleep_report(ui):
+     """Export a sleep report as PDF with hypnogram, spectrogram, and statistics."""
+-
++    _load_report_deps()
+     if all(s is None for s in ui.scoring.stages()):
+         QMessageBox.warning(ui, "No Scoring", "Please score some sleep stages first.")
+         return
+@@ -295,6 +311,7 @@ def _version_line(ui, options):
+     not saved in this session the file is what the reader has."""
+     if not options.get("show_version"):
+         return None
++    ui.flush_scoring()  # a stage edit's write may still be pending
+     path = resolve_scoring_path(ui.filename) if ui.filename else None
+     return describe(read_meta(path) if path else {})
+ 
+diff --git a/filter/apply_filter.py b/filter/apply_filter.py
+index d32bc87..5bb219a 100644
+--- a/filter/apply_filter.py
++++ b/filter/apply_filter.py
+@@ -2,8 +2,20 @@ import os
+ import numpy as np
+ from concurrent.futures import ThreadPoolExecutor
+ from functools import lru_cache
+-from scipy.optimize import brentq
+-from scipy.signal import cheby2, sosfilt, sosfilt_zi, sosfreqz
++# scipy costs ~1.5 s to import; load it on first filter use, not at startup.
++brentq = cheby2 = sosfilt = sosfilt_zi = sosfreqz = None
++
++
++def _load_scipy():
++    global brentq, cheby2, sosfilt, sosfilt_zi, sosfreqz
++    if sosfilt is not None:
++        return
++    from scipy.optimize import brentq as _brentq
++    from scipy.signal import cheby2 as _cheby2, sosfilt as _sosfilt
++    from scipy.signal import sosfilt_zi as _sosfilt_zi, sosfreqz as _sosfreqz
++
++    brentq, cheby2, sosfilt_zi, sosfreqz = _brentq, _cheby2, _sosfilt_zi, _sosfreqz
++    sosfilt = _sosfilt
+ 
+ STOPBAND_DB = 60
+ # Target zero-phase gain at the cutoff: -3 dB as seen on a sinusoid that goes
+@@ -25,6 +37,7 @@ _TARGET_JOBS = 16
+ 
+ def zero_phase_gain(sos, freqs, sampling_rate):
+     """Amplitude gain of sosfiltfilt (forward-backward = squared magnitude) at freqs (Hz)."""
++    _load_scipy()
+     _, h = sosfreqz(sos, worN=np.atleast_1d(np.asarray(freqs, dtype=float)), fs=sampling_rate)
+     return np.abs(h) ** 2
+ 
+@@ -53,6 +66,7 @@ def design_filter(kind, cutoff, order, sampling_rate):
+     (<= 0 or >= Nyquist; for the notch the +/-1 Hz points must lie inside (0, Nyquist)).
+     The returned array is shared (cached): do not modify it.
+     """
++    _load_scipy()
+     fs = sampling_rate
+     nyquist = fs / 2.0
+     order = int(order)
+@@ -190,6 +204,7 @@ def apply_filter(eeg_data, sampling_rate, filter_settings):
+     np.ndarray, shape (n_channels, n_samples)
+         New array with filters applied; eeg_data is not modified.
+     """
++    _load_scipy()
+     # Build one combined SOS array per channel (None if no filter active)
+     channel_sos = []
+     for settings in filter_settings:
+diff --git a/scoring/scoring_import_window.py b/scoring/scoring_import_window.py
+index 7932b52..95c16ad 100644
+--- a/scoring/scoring_import_window.py
++++ b/scoring/scoring_import_window.py
+@@ -178,6 +178,8 @@ def scoring_import_window(ui, filetype):
+     if scoring is None:
+         return  # cancelled: nothing changes
+ 
++    ui.flush_scoring()  # pending write of the scoring being replaced, to its own file
++
+     if filetype == "scoringhero":
+         ui.filename = strip_scoring_suffix(ui, name_of_scoringfile)
+     else:
+diff --git a/scoring/write_scoring.py b/scoring/write_scoring.py
+index 6846b1c..193be13 100644
+--- a/scoring/write_scoring.py
++++ b/scoring/write_scoring.py
+@@ -1,10 +1,29 @@
++import os
++
+ from scoring_model.event_records import events_to_records
+ from scoring_model.formats import write_scoringhero
+ from scoring_model.provenance import next_meta, read_meta
+ 
++# path -> (stat signature of the file we wrote, the meta we wrote). Re-reading the file
++# we just wrote only to grow its history costs more than the save itself; the signature
++# makes the shortcut give way as soon as anything else touched the file.
++_written = {}
++
++
++def _signature(path):
++    try:
++        info = os.stat(path)
++    except OSError:
++        return None
++    return info.st_mtime_ns, info.st_size
++
+ 
+ def write_scoring(scoring, events, path):
+     """Write the shared stage-and-event file, stamped with the running ScoringHero
+     version; the save history of the file being overwritten is carried over. Raises on
+     failure; the GUI reports it."""
+-    write_scoringhero(scoring, path, events_to_records(events), meta=next_meta(read_meta(path)))
++    signature, (known_signature, known_meta) = _signature(path), _written.get(path, (None, None))
++    previous = known_meta if signature is not None and signature == known_signature else read_meta(path)
++    meta = next_meta(previous)
++    write_scoringhero(scoring, path, events_to_records(events), meta=meta)
++    _written[path] = (_signature(path), meta)
+diff --git a/scoring_model/formats.py b/scoring_model/formats.py
+index 1e26cb8..7a6a276 100644
+--- a/scoring_model/formats.py
++++ b/scoring_model/formats.py
+@@ -76,8 +76,11 @@ def write_scoringhero(scoring, path, events=(), meta=None):
+     the app did not produce). The caller owns the shared stage-and-event file and must
+     pass the events to keep, and builds the meta (scoring_model.provenance)."""
+     data = [scoring.to_records(), list(events)] + ([meta] if meta else [])
++    # One write of one string: json.dump writes every token separately, which costs
++    # more than the encoding itself and is felt on every stage key.
++    text = json.dumps(data, indent=1)
+     with open(path, "w") as file:
+-        json.dump(data, file, indent=1)
++        file.write(text)
+ 
+ 
+ # ---- Zurich VIS (.vis) -----------------------------------------------------------
+diff --git a/scoring_model/provenance.py b/scoring_model/provenance.py
+index 95a1aff..09a4fd9 100644
+--- a/scoring_model/provenance.py
++++ b/scoring_model/provenance.py
+@@ -10,12 +10,14 @@ the last entry so a reader never has to dig.
+ 
+ import json
+ from datetime import datetime
++from functools import cache
+ from importlib.metadata import PackageNotFoundError, version as _pkg_version
+ 
+ FORMAT_VERSION = 1
+ HISTORY_LIMIT = 50  # keeps the file bounded; the oldest entries are dropped first
+ 
+ 
++@cache
+ def app_version():
+     """The running ScoringHero version as published (prerelease suffix included), or
+     None when the package metadata is unavailable (a plain source checkout)."""
+diff --git a/scoringhero.py b/scoringhero.py
+index 528f9d4..0d872f3 100644
+--- a/scoringhero.py
++++ b/scoringhero.py
+@@ -114,6 +114,7 @@ class MyMainWindow(QtWidgets.QMainWindow):
+     def closeEvent(self, event):
+         if self.ui.scoring is None:
+             return  # no recording opened
++        self.ui.flush_scoring(redraw=False)  # a stage edit's deferred write must not be lost
+         stages = self.ui.scoring.stages()
+         n_unscored_epochs = sum(1 for stage in stages if stage is None)
+         if n_unscored_epochs == 1:
+@@ -143,6 +144,8 @@ class MyMainWindow(QtWidgets.QMainWindow):
+ 
+ 
+ class Ui_MainWindow(QMainWindow):
++    REFRESH_MS = 150  # at most one hypnogram redraw and one scoring-file write per this
++
+     def __init__(self):
+         super().__init__()
+         self.devmode = 0
+@@ -155,6 +158,8 @@ class Ui_MainWindow(QMainWindow):
+         self.comparison_name = None
+         self.comparison_suffix = ""
+         self.scoring_save_failed = False
++        self._scoring_refresh = None
++        self._scoring_dirty = False
+ 
+         self.eeg_data_ref = None
+         self.eeg_data_display_ref = None
+@@ -200,25 +205,55 @@ class Ui_MainWindow(QMainWindow):
+         self.save_scoring()
+         return result
+ 
+-    def edit_scoring(self, edit, snap=True):
++    def edit_scoring(self, edit, snap=True, advance=False):
+         """The GUI step after every stage edit: the one place that knows what follows one.
+         The view offset snaps back to zero first (a stage is written to the epoch the panel
+-        shows), `edit` is called with the Scoring and does the edit, then the hypnogram and
+-        the status bar follow, the scoring file is written and the panels are repainted.
++        shows), `edit` is called with the Scoring and does the edit, then the status bar
++        follows and the panels are repainted; the hypnogram and the scoring file follow
++        shortly after (`_schedule_scoring_refresh`).
+         snap=False for an edit that is not about the displayed epoch: it leaves the view
+-        where it is. Moving on to another epoch is the caller's business: it differs per
+-        action. Returns what `edit` returns."""
++        where it is. advance=True moves on to the next epoch (stage keys) before anything
++        is refreshed, so the stage label jumps straight to the next epoch instead of
++        flashing the stage just written; on the last epoch there is nowhere to go and the
++        written stage is shown. Returns what `edit` returns."""
+         if snap:
+             self.navigation.snap()
+         result = edit(self.scoring)
+-        self.HypnogramWidget.update_hypnogram(hypnogram_data(self))
+-        self.save_scoring()
++        if advance:
++            self.navigation.goto(self.this_epoch + 1)
++        self._schedule_scoring_refresh()
+         self.StatusReadout.update(status_bar_state(self))
+         self.navigation.paint()
+         return result
+ 
++    def _schedule_scoring_refresh(self):
++        """Redraw the hypnogram and write the scoring file soon, at most once per
++        REFRESH_MS. Both walk the whole recording, which a stage key must not wait for:
++        held down, it would spend more time redrawing and rewriting than scoring."""
++        self._scoring_dirty = True
++        if self._scoring_refresh is None:
++            self._scoring_refresh = QTimer(self)
++            self._scoring_refresh.setSingleShot(True)
++            self._scoring_refresh.timeout.connect(self.flush_scoring)
++        if not self._scoring_refresh.isActive():
++            self._scoring_refresh.start(self.REFRESH_MS)
++
++    def flush_scoring(self, redraw=True):
++        """Do a deferred refresh now, if one is pending: before anything reads the
++        scoring file, when the window closes, and in tests. redraw=False writes the file
++        without touching the hypnogram, for a caller whose panels are going away."""
++        if not self._scoring_dirty:
++            return
++        self._scoring_dirty = False
++        if self._scoring_refresh is not None:
++            self._scoring_refresh.stop()
++        if redraw and self.scoring is not None:
++            self.HypnogramWidget.update_hypnogram(hypnogram_data(self))
++        self.save_scoring()
++
+     def save_scoring(self):
+         """Write the scoring file; a failure is reported in a message box and in the status bar."""
++        self._scoring_dirty = False  # whatever was deferred is in this write
+         path = scoring_path(self)
+         try:
+             write_scoring(self.scoring, self.events, path)
+diff --git a/signal_processing/compute_morlet_tf.py b/signal_processing/compute_morlet_tf.py
+index 8749974..4e8bbd5 100644
+--- a/signal_processing/compute_morlet_tf.py
++++ b/signal_processing/compute_morlet_tf.py
+@@ -1,5 +1,5 @@
+ import numpy as np
+-from scipy.fft import fft, ifft
++
+ 
+ 
+ def compute_morlet_tf(signal, srate, freqs, n_cycles=None, L2normalize=False):
+@@ -36,6 +36,8 @@ def compute_morlet_tf(signal, srate, freqs, n_cycles=None, L2normalize=False):
+         Instantaneous power (squared magnitude of the analytic signal).
+         Single precision: the result only feeds log-scaled display.
+     """
++    from scipy.fft import fft, ifft
++
+     freqs = np.asarray(freqs)
+ 
+     if n_cycles is None:
+diff --git a/signal_processing/periodogram.py b/signal_processing/periodogram.py
+index eaa80c2..d0061c4 100644
+--- a/signal_processing/periodogram.py
++++ b/signal_processing/periodogram.py
+@@ -6,7 +6,7 @@ periodogram channel the same way. That logic lives here so the two paths cannot
+ """
+ 
+ import numpy as np
+-from scipy.ndimage import uniform_filter1d
++
+ 
+ from .min_max_scale import min_max_scale
+ from .trim_power import trim_power
+@@ -20,6 +20,8 @@ def periodogram_display(power, freqs, lower_limit, upper_limit, display_mode):
+     ends min-max scaled, since the panel's y axis is unitless. Pure: `power` is not
+     modified in place.
+     """
++    from scipy.ndimage import uniform_filter1d
++
+     power, freqs = trim_power(power, freqs, lower_limit, upper_limit)
+ 
+     if display_mode == "1/f Removed":
+diff --git a/signal_processing/welch_psd.py b/signal_processing/welch_psd.py
+index d0beee8..6dd68b4 100644
+--- a/signal_processing/welch_psd.py
++++ b/signal_processing/welch_psd.py
+@@ -9,7 +9,7 @@ EEG that is the difference between ~1.5 s and ~0.2 s while opening a recording.
+ """
+ 
+ import numpy as np
+-from scipy.fft import rfft, rfftfreq
++
+ 
+ 
+ def welch_psd(data, fs, nperseg, noverlap=None):
+@@ -20,6 +20,8 @@ def welch_psd(data, fs, nperseg, noverlap=None):
+     (half-overlap by default, as scipy does). Segments that do not fit completely are
+     dropped, again as scipy does.
+     """
++    from scipy.fft import rfft, rfftfreq
++
+     nperseg = int(nperseg)
+     if noverlap is None:
+         noverlap = nperseg // 2
+diff --git a/tests/test_scoring_interaction.py b/tests/test_scoring_interaction.py
+index da4f804..e529bde 100644
+--- a/tests/test_scoring_interaction.py
++++ b/tests/test_scoring_interaction.py
+@@ -31,6 +31,27 @@ def test_score_stage_sets_human_stage_and_displayed_channels_and_advances(ui):
+     assert ui.this_epoch == 4
+ 
+ 
++def test_stage_key_shows_the_next_epoch_not_the_stage_just_written(ui):
++    """The stage written must never flash in the badge: the view is on the next epoch
++    before any label is refreshed."""
++    ui.navigation.goto(3)
++    ui.scoring.set(4, "REM", HUMAN)
++
++    score_stage("N2", ui)
++
++    assert ui.this_epoch == 4
++    assert ui.StatusReadout.stage_badge.text() == "REM"  # epoch 4, not the N2 written
++
++
++def test_stage_key_on_the_last_epoch_shows_the_stage_written(ui):
++    ui.navigation.goto(ui.numepo - 1)
++
++    score_stage("N2", ui)
++
++    assert ui.this_epoch == ui.numepo - 1
++    assert ui.StatusReadout.stage_badge.text() == "N2"
++
++
+ def test_clearing_stage_clears_source_and_channels(ui):
+     ui.navigation.goto(0)
+     score_stage("REM", ui)
+@@ -63,6 +84,7 @@ def test_not_sure_refreshes_hypnogram_and_status_bar(ui):
+     ui.navigation.goto(3)
+ 
+     score_not_sure(ui)
++    ui.flush_scoring()  # the hypnogram follows a stage edit within REFRESH_MS
+ 
+     assert ui.StatusReadout.confidence.text() == "Not sure"
+     ys = ui.HypnogramWidget.stage_items[stage_digit("REM")].getData()[1]
+@@ -140,6 +162,7 @@ def test_hypnogram_overlay_follows_primary_edits(ui):
+     ui.navigation.goto(3)
+     score_stage("REM", ui)
+     score_stage("REM", ui)  # epoch 4 now disagrees nowhere new; overlay keeps epoch 8 only
++    ui.flush_scoring()
+     item = ui.HypnogramWidget.comparison_items[0]
+     ys = item.getData()[1]
+     assert [i // 2 for i, y in enumerate(ys) if y == y and y == 0 and i % 2 == 0] == [8]
+diff --git a/utilities/score_stage.py b/utilities/score_stage.py
+index ed1f28e..bf4f693 100644
+--- a/utilities/score_stage.py
++++ b/utilities/score_stage.py
+@@ -14,5 +14,6 @@ def score_stage(value, ui):
+         else:
+             scoring.set(ui.this_epoch, value, HUMAN, None, channels)
+ 
+-    ui.edit_scoring(edit)
+-    ui.navigation.goto(ui.this_epoch + 1)  # advance unless on the last epoch
++    # advance=True: the next epoch is shown before the labels refresh, so the stage just
++    # written is never flashed (except on the last epoch, where the view stays).
++    ui.edit_scoring(edit, advance=True)
+diff --git a/widgets/hypnogramWidget.py b/widgets/hypnogramWidget.py
+index 8d106bd..eff40f3 100644
+--- a/widgets/hypnogramWidget.py
++++ b/widgets/hypnogramWidget.py
+@@ -2,7 +2,6 @@ from style.plot_style import soften_axes
+ from style.roles import set_role
+ from PySide6.QtWidgets import QLabel, QWidget
+ from PySide6.QtCore import QEvent, Signal, Qt
+-from scipy.signal import medfilt
+ import pyqtgraph as pg
+ import numpy as np
+ from utilities.clock_time_format import parse_start_time, format_clock_time
+@@ -256,6 +255,7 @@ class HypnogramWidget(QWidget):
+         return copySWA        
+ 
+     def median_filter(self, SWA, kernel):
++        from scipy.signal import medfilt
+         kernel = self.make_even(kernel)
+         SWA = medfilt(SWA, 101 - kernel)
+         #SWA = -5 * SWA + 1
+@@ -266,6 +266,11 @@ class HypnogramWidget(QWidget):
+ 
+ 
+     def update_hypnogram(self, data):
++        if len(self.times) != data.numepo:
++            # The epoch grid changed since the last draw (epoch length, other recording):
++            # the cached time vector no longer fits the scoring, so rebuild it.
++            self.draw_hypnogram(data)
++            return
+         self._fill_stage_items(data.scoring, data.numepo)
+         self._redraw_comparison_overlay(data)
+ 
+diff --git a/widgets/signalWidget.py b/widgets/signalWidget.py
+index b96230c..e778a93 100644
+--- a/widgets/signalWidget.py
++++ b/widgets/signalWidget.py
+@@ -25,7 +25,10 @@ class SignalWidget(QWidget):
+         soften_axes(self.axes)
+         self.axes.showGrid(x=True, y=True, alpha=1)
+         self.written_channel_labels = []
+-        self.axes.getViewBox().sigResized.connect(self._refresh_channel_labels)
++        # Full-rate data of the traces currently shown, for redrawing them at the new
++        # detail level when the panel is resized (see _set_trace).
++        self._traces = []
++        self.axes.getViewBox().sigResized.connect(self._on_resized)
+         # self.setWindowFlags(Qt.FramelessWindowHint)
+         # self.setAttribute(Qt.WA_TranslucentBackground)
+ 
+@@ -92,9 +95,46 @@ class SignalWidget(QWidget):
+             self._pen_cache[key] = pen
+         return pen
+ 
+-    def _refresh_channel_labels(self):
++    def _on_resized(self):
+         for pill in self.written_channel_labels:
+             pill.refresh()
++        # The panel got wider or narrower: the traces are decimated to its pixel
++        # columns, so they are pushed again at the new width.
++        for item, times, values in self._traces:
++            item.setData(*self._decimate(times, values))
++
++    def _panel_px(self):
++        """Pixel columns the traces have to fill."""
++        return max(1, int(self.axes.getViewBox().width()))
++
++    def _decimate(self, times, values):
++        """`times, values` reduced to the minimum and the maximum of the samples falling
++        into each pixel column of the panel. The drawn line covers the same pixels the
++        full-rate trace would: peak-to-peak amplitude is preserved exactly, which plain
++        subsampling would not do (a peak can move by at most one column). Below two
++        samples per column the data is passed through unchanged, so a zoomed-in view
++        stays exact."""
++        px = self._panel_px()
++        if len(values) < 2 * px:
++            return times, values
++        # Column edges, so the last column keeps the samples a fixed block size would
++        # drop at the end of the window.
++        edges = np.unique((np.arange(px) * (len(values) / px)).astype(np.intp))
++        out = np.empty(2 * len(edges), dtype=values.dtype)
++        out[0::2] = np.minimum.reduceat(values, edges)
++        out[1::2] = np.maximum.reduceat(values, edges)
++        tt = np.empty(2 * len(edges), dtype=times.dtype)
++        tt[0::2] = times[edges]
++        tt[1::2] = times[edges]
++        tt[-1] = times[-1]  # the trace spans the whole window, up to its last sample
++        return tt, out
++
++    def _set_trace(self, item, times, values, pen):
++        """Show `values` on `item`, decimated to the panel's pixel columns, and keep the
++        full-rate copy for the next resize."""
++        self._traces.append((item, times, values))
++        tt, vv = self._decimate(times, values)
++        item.setData(tt, vv, pen=pen)
+ 
+     def draw_events(self, events, span):
+         """Show a box, positioned and coloured, for every event of `events` that overlaps
+@@ -175,6 +215,7 @@ class SignalWidget(QWidget):
+         show_zero_lines = config[0].get("Show_zero_lines", True)
+         show_amplitude_lines = config[0].get("Show_amplitude_lines", True)
+ 
++        self._traces = []
+         self._resize_pool(self.drawn_signals, numchans_visible, pg.PlotDataItem)
+         self._resize_pool(self.drawn_overlay_signals,
+                           numchans_visible if eeg_data_overlay is not None else 0, pg.PlotDataItem)
+@@ -206,19 +247,21 @@ class SignalWidget(QWidget):
+                 self.drawn_zerolines[chan_counter].setPos(chan["Vertical_shift"] - chan_y_offset)
+ 
+             # Plot EEG
+-            self.drawn_signals[chan_counter].setData(
++            self._set_trace(
++                self.drawn_signals[chan_counter],
+                 times,
+                 self._standardize_or_scale(data, config, visible_counter, chan_y_offset, z_standardize),
+-                pen=pen,
++                pen,
+             )
+ 
+             # Plot overlay comparison signal on top of the same channel, if loaded
+             if eeg_data_overlay is not None:
+                 overlay_data = eeg_data_overlay[visible_counter][index_times]
+-                self.drawn_overlay_signals[chan_counter].setData(
++                self._set_trace(
++                    self.drawn_overlay_signals[chan_counter],
+                     times,
+                     self._standardize_or_scale(overlay_data, config, visible_counter, chan_y_offset, z_standardize),
+-                    pen=self._overlay_pen(config, visible_counter),
++                    self._overlay_pen(config, visible_counter),
+                 )
+ 
+             # Amplitude lines: at z = +/-3 when standardized, else at +/- the reference amplitude
+@@ -330,6 +373,7 @@ class SignalWidget(QWidget):
+         z_standardize = config[0].get("Robust_z_standardize", False)
+ 
+         has_overlay = eeg_data_overlay is not None and len(self.drawn_overlay_signals) == numchans_visible
++        self._traces = []
+ 
+         for chan_counter, visible_counter in enumerate(index_visible_chans):
+             pen = self._channel_pen(
+@@ -354,19 +398,21 @@ class SignalWidget(QWidget):
+                 )
+ 
+             # Update signal
+-            self.drawn_signals[chan_counter].setData(
++            self._set_trace(
++                self.drawn_signals[chan_counter],
+                 times,
+                 self._standardize_or_scale(data, config, visible_counter, chan_y_offset, z_standardize),
+-                pen=pen,
++                pen,
+             )
+ 
+             # Update overlay comparison signal
+             if has_overlay:
+                 overlay_data = eeg_data_overlay[visible_counter][index_times]
+-                self.drawn_overlay_signals[chan_counter].setData(
++                self._set_trace(
++                    self.drawn_overlay_signals[chan_counter],
+                     times,
+                     self._standardize_or_scale(overlay_data, config, visible_counter, chan_y_offset, z_standardize),
+-                    pen=self._overlay_pen(config, visible_counter),
++                    self._overlay_pen(config, visible_counter),
+                 )
+ 
+             # Update position of label
+diff --git a/widgets/statusReadout.py b/widgets/statusReadout.py
+index 93d993d..28d4acd 100644
+--- a/widgets/statusReadout.py
++++ b/widgets/statusReadout.py
+@@ -99,9 +99,13 @@ class StatusReadout:
+             statusbar.addWidget(widget)
+         statusbar.addPermanentWidget(self.state)
+         statusbar.addPermanentWidget(self.file)
++        self._shown = None  # the state the labels already show
+ 
+     def update(self, state):
+         """Fill the readout from a `StatusBarState` (see utilities.epoch_status)."""
++        if state == self._shown:
++            return  # a stage edit and the repaint that follows it ask for the same state
++        self._shown = state
+         # Every label gets the application font explicitly: the ones restyled by set_role
+         # below otherwise end up in a different size than the untouched ones.
+         for label in (self.stage, self.comparison, self.confidence, self.clock, self.state, self.file):

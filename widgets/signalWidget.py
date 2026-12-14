@@ -195,6 +195,38 @@ class SignalWidget(QWidget):
                 data = data - median_val
         return data * chan["Scaling_factor"] / 100 + chan["Vertical_shift"] - chan_y_offset
 
+    def _place_amplitude_lines(self, config, chan_counter, chan, chan_y_offset, z_standardize):
+        """The two reference lines of one channel: at z = +/-3 when standardized, else at
+        +/- the reference amplitude. Both scale with the channel's scaling factor, so the
+        wheel over the panel has to move them too (utilities.wheel_scaling)."""
+        if z_standardize:
+            half = 3 * chan["Scaling_factor"] / 100
+        else:
+            half = config[0]["Reference_amplitude_line_muV"] * chan["Scaling_factor"] / 100
+        baseline = chan["Vertical_shift"] - chan_y_offset
+        self.amplitude_lines[2 * chan_counter].setPos(baseline + half)
+        self.amplitude_lines[2 * chan_counter + 1].setPos(baseline - half)
+
+    def _set_left_axis_ticks(self, config, first_visible, z_standardize, show_amplitude_lines):
+        """µV (or z) tick labels on the left axis, for the first visible channel."""
+        left_axis = self.axes.getAxis("left")
+        base = config[1][first_visible]["Vertical_shift"]
+        scaling = config[1][first_visible]["Scaling_factor"]
+        if z_standardize:
+            half, label = 3 * scaling / 100, "3"
+        else:
+            ref_amp = config[0]["Reference_amplitude_line_muV"]
+            half, label = ref_amp * scaling / 100, str(format_amplitude(ref_amp))
+        if show_amplitude_lines:
+            left_axis.setTicks([[(base + half, f"+{label}"), (base, "0"), (base - half, f"-{label}")]])
+        else:
+            left_axis.setTicks([[(base, "0")]])
+        tick_font = QFont()
+        tick_font.setPixelSize(10)
+        left_axis.setTickFont(tick_font)
+        left_axis.setStyle(tickTextOffset=2, tickLength=0)
+        left_axis.setWidth(35)
+
     def _resize_pool(self, pool, needed, factory, **add_kwargs):
         """Grow or shrink a list of plot items to `needed`, adding new ones to the plot
         and taking surplus ones off it. A redraw then reuses the items already there
@@ -294,45 +326,15 @@ class SignalWidget(QWidget):
 
             # Amplitude lines: at z = +/-3 when standardized, else at +/- the reference amplitude
             if show_amplitude_lines:
-                if z_standardize:
-                    half = 3 * chan["Scaling_factor"] / 100
-                else:
-                    half = config[0]["Reference_amplitude_line_muV"] * chan["Scaling_factor"] / 100
-                baseline = chan["Vertical_shift"] - chan_y_offset
-                self.amplitude_lines[2 * chan_counter].setPos(baseline + half)
-                self.amplitude_lines[2 * chan_counter + 1].setPos(baseline - half)
+                self._place_amplitude_lines(config, chan_counter, chan, chan_y_offset, z_standardize)
 
             # Channel label
             channel_label = self.written_channel_labels[chan_counter]
             channel_label.set_name(chan["Channel_name"])
             channel_label.setPos(times[0], 0 - chan_y_offset)
         # µV tick labels on left axis for the first visible channel
-        left_axis = self.axes.getAxis("left")
-        if z_standardize:
-            sc0 = config[1][index_visible_chans[0]]["Scaling_factor"] / 100
-            sh0 = config[1][index_visible_chans[0]]["Vertical_shift"]
-            if show_amplitude_lines:
-                left_axis.setTicks([[(sh0 + 3 * sc0, "+3"), (sh0, "0"), (sh0 - 3 * sc0, "-3")]])
-            else:
-                left_axis.setTicks([[(sh0, "0")]])
-        else:
-            vc0 = index_visible_chans[0]
-            ref_amp = config[0]["Reference_amplitude_line_muV"]
-            scaling = config[1][vc0]["Scaling_factor"]
-            vshift  = config[1][vc0]["Vertical_shift"]
-            base    = vshift
-            if show_amplitude_lines:
-                top_pos = base + ref_amp * scaling / 100
-                bot_pos = base - ref_amp * scaling / 100
-                ref_label = format_amplitude(ref_amp)
-                left_axis.setTicks([[(top_pos, f"+{ref_label}"), (base, "0"), (bot_pos, f"-{ref_label}")]])
-            else:
-                left_axis.setTicks([[(base, "0")]])
-        tick_font = QFont()
-        tick_font.setPixelSize(10)
-        left_axis.setTickFont(tick_font)
-        left_axis.setStyle(tickTextOffset=2, tickLength=0)
-        left_axis.setWidth(35)
+        self._set_left_axis_ticks(config, index_visible_chans[0], z_standardize,
+                                  show_amplitude_lines)
 
         # Draw background and adjust axes
         self.adjust_time_axis(config, times)
@@ -443,11 +445,20 @@ class SignalWidget(QWidget):
                     self._overlay_pen(config, visible_counter),
                 )
 
+            # Amplitude lines follow the scaling factor (the wheel changes it without a rebuild)
+            if self.amplitude_lines:
+                self._place_amplitude_lines(config, chan_counter, config[1][visible_counter],
+                                            chan_y_offset, z_standardize)
+
             # Update position of label
             self.written_channel_labels[chan_counter].setPos(
                 times[0],
                 0 - chan_y_offset,
             )
+
+        if numchans_visible:
+            self._set_left_axis_ticks(config, index_visible_chans[0], z_standardize,
+                                      bool(self.amplitude_lines))
 
         # Draw background and adjust axes
         self.adjust_time_axis(config, times)
