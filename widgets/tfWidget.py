@@ -1,3 +1,5 @@
+import threading
+
 from style.colormaps import WAVELET_COLORMAPS, get_colormap
 from style.plot_style import soften_axes
 import numpy as np
@@ -7,11 +9,52 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 
 from signal_processing.compute_morlet_tf import compute_morlet_tf
-from signal_processing.tf_image import display_freqs, tf_image
+from signal_processing.tf_image import display_freqs, log_power, tf_image
 from utilities.clock_time_format import parse_start_time, format_clock_time
 from signal_processing.times_vector import epoch_window
 from .channelPill import ChannelPill
 from .colorbar_gradient import set_colorbar_gradient
+
+# How much per-epoch wavelet power stays cached. A night has thousands of epochs and
+# one of them is a few megabytes, so the cache is bounded by size, not by count: the
+# epochs around the one being scored stay, the rest are recomputed when revisited.
+TF_CACHE_BYTES = 128 << 20
+# The cache is read by the panel and written by the prefetch thread
+# (utilities.tf_config_helper): its reordering and eviction must not interleave.
+_CACHE_LOCK = threading.Lock()
+
+
+def epoch_log_power(eeg_data, times_and_indices, epoch, freqs, settings, tf_cache=None,
+                    offset_s=0.0):
+    """The epoch's log10 Morlet power (n_freqs, n_samples of the extended window), from
+    `tf_cache` when it holds it. Pure apart from the cache, so a background prefetch can
+    call it for an epoch the panel has not reached yet."""
+    zoom = getattr(times_and_indices, "view_zoom", 1.0)
+    key = (epoch, round(offset_s, 3), round(zoom, 3))
+    if tf_cache is not None:
+        with _CACHE_LOCK:
+            cached = tf_cache.pop(key, None)  # popped and re-inserted: oldest falls out first
+            if cached is not None:
+                tf_cache[key] = cached
+        if cached is not None:
+            return cached
+
+    indices = epoch_window(times_and_indices, epoch, offset_s)[1]
+    signal = eeg_data[settings.channel_index][indices].astype(np.float64)
+    power = log_power(compute_morlet_tf(
+        signal, settings.srate, display_freqs(freqs, settings.freq_scale),
+        L2normalize=settings.display_mode == "Z-Standardized Power"))
+
+    if tf_cache is not None and not offset_s and zoom == 1.0:
+        with _CACHE_LOCK:
+            tf_cache[key] = power
+            budget = TF_CACHE_BYTES
+            for stale in reversed(list(tf_cache)):  # newest first: the oldest fall out
+                budget -= tf_cache[stale].nbytes
+                if budget < 0 and stale != key:
+                    del tf_cache[stale]
+    return power
+
 
 class TFWidget(QWidget):
     """Time-frequency panel using Morlet wavelets.
@@ -118,32 +161,20 @@ class TFWidget(QWidget):
         norm_stats : TfNormStats
             Night-wide per-frequency power statistics, on the `freqs` grid.
         tf_cache : dict or None
-            Per-epoch cache of the raw Morlet power, keyed by (epoch, offset, zoom) and
-            owned by the caller, cleared whenever a setting it depends on changes. A hit
-            skips the wavelet convolution; a miss computes it and stores it (scrolled or
-            zoomed windows are computed but never stored). None disables caching.
+            Per-epoch cache of the epoch's log10 Morlet power, keyed by
+            (epoch, offset, zoom) and owned by the caller, cleared whenever a setting it
+            depends on changes. A hit skips the wavelet convolution and the log10; a
+            miss computes it and stores it (scrolled or zoomed windows are computed but
+            never stored). None disables caching.
         """
-        epoch_times, epoch_indices, _ = epoch_window(times_and_indices, this_epoch, offset_s)
-        freqs_for_compute = display_freqs(freqs, settings.freq_scale)
+        epoch_times = epoch_window(times_and_indices, this_epoch, offset_s)[0]
 
-        # --- compute power on the full extended epoch signal, reusing a cached
-        # result for this epoch when the caller's cache still holds one. A scrolled or
-        # zoomed window is its own key, so continuous scrolling neither reads nor
-        # overwrites the epoch's own entry ------------------------------------
         zoom = getattr(times_and_indices, "view_zoom", 1.0)
-        cache_key = (this_epoch, round(offset_s, 3), round(zoom, 3))
-        if tf_cache is not None and cache_key in tf_cache:
-            power_ext = tf_cache[cache_key]
-        else:
-            signal = eeg_data[settings.channel_index][epoch_indices].astype(np.float64)
-            normalize = settings.display_mode == "Z-Standardized Power"
-            power_ext = compute_morlet_tf(signal, settings.srate, freqs_for_compute,
-                                          L2normalize=normalize)  # (n_freqs, n_ext)
-            if tf_cache is not None and not offset_s and zoom == 1.0:
-                tf_cache[cache_key] = power_ext
+        power_ext = epoch_log_power(eeg_data, times_and_indices, this_epoch, freqs,
+                                    settings, tf_cache, offset_s)
 
         # Nothing that the drawn image depends on changed: the panel is already right.
-        # Redraws triggered by unrelated settings would otherwise redo the log10,
+        # Redraws triggered by unrelated settings would otherwise redo the
         # normalisation and image upload of a full epoch every time. The arrays are
         # compared by identity: their owner rebuilds them (never edits them in place)
         # whenever a setting they depend on changes.

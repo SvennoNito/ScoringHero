@@ -61,6 +61,11 @@ class Scoring:
         """Stage names of all epochs (copy)."""
         return list(self._stage)
 
+    def any_scored(self):
+        """True when at least one epoch has a stage. Stops at the first one: this is
+        asked on every repaint, and a recording has thousands of epochs."""
+        return any(stage is not None for stage in self._stage)
+
     def probabilities(self, epoch):
         """Per-class probabilities of the epoch as a dict, or None."""
         p = self._probabilities[self._check(epoch)]

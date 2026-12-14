@@ -21,7 +21,7 @@ from signal_processing.compute_epoch_periodogram import compute_epoch_periodogra
 from utilities.epoch_status import status_bar_state
 from utilities.hypnogram_data import hypnogram_data
 from utilities.overlay_state import get_overlay_signal_for_display
-from utilities.tf_config_helper import call_tf_widget
+from utilities.tf_config_helper import call_tf_widget, prefetch_tf
 
 
 def paint_panels(ui, *, full_signal, parts, epoch, middle_epoch, offset_s, span):
@@ -56,10 +56,27 @@ def paint_panels(ui, *, full_signal, parts, epoch, middle_epoch, offset_s, span)
     update_export_menu_state(ui)
 
 
+def heavy_is_ready(ui, epoch, offset_s):
+    """True when `paint_heavy` would only have to draw: the wavelet panel is hidden, or
+    the epoch's power is in the cache (`utilities.tf_config_helper.prefetch_tf` puts it
+    there while the view rests). Then there is nothing to wait for and the expensive
+    panels follow the cheap ones straight away."""
+    if not ui.config[0].get("Wavelet_panel_visible", True):
+        return True
+    cache = getattr(ui, "tf_cache", None)
+    times = getattr(ui, "times", None)
+    if cache is None or times is None:
+        return False
+    return (epoch, round(offset_s, 3), round(getattr(times, "view_zoom", 1.0), 3)) in cache
+
+
 def paint_heavy(ui, *, epoch, offset_s):
     """The panels whose recomputation dominates an epoch change."""
     freqs, power, channel_name = compute_epoch_periodogram(ui, epoch)
     ui.RectanglePower.update_powerline(freqs, power, channel_name)
     call_tf_widget(ui, epoch, offset_s)
-
+    # The view has stood still long enough to paint: the epochs an arrow key would
+    # reach next are computed in the background while the user reads this one.
+    if not offset_s:
+        prefetch_tf(ui, epoch)
 

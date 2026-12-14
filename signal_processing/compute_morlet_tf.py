@@ -38,26 +38,48 @@ def compute_morlet_tf(signal, srate, freqs, n_cycles=None, L2normalize=False):
     """
     from scipy.fft import fft, ifft
 
-    freqs = np.asarray(freqs)
+    bank = _wavelet_bank(srate, len(signal), np.asarray(freqs), n_cycles, L2normalize)
 
-    if n_cycles is None:
-        n_cycles_arr = np.maximum(3.0, freqs / 2.0)
-    elif np.isscalar(n_cycles):
-        n_cycles_arr = np.full(len(freqs), float(n_cycles))
-    else:
-        n_cycles_arr = np.asarray(n_cycles, dtype=float)
-
-    n_samples = len(signal)
     signal = signal - np.mean(signal)  # remove DC offset to avoid leakage into low-frequency wavelets
     signal_fft = fft(signal).astype(np.complex64)
-    fft_freqs = np.fft.fftfreq(n_samples, d=1.0 / srate).astype(np.float32)
 
-    # All wavelets at once: (n_freqs, n_samples) Gaussians in the frequency domain,
-    # then a single batched inverse FFT (threaded) instead of one per frequency.
-    sigma_f = (freqs / n_cycles_arr).astype(np.float32)[:, None]
-    spectra = np.exp(-0.5 * ((fft_freqs[None, :] - freqs.astype(np.float32)[:, None]) / sigma_f) ** 2)
-    if L2normalize:
-        spectra /= np.sqrt(np.sum(spectra ** 2, axis=1, keepdims=True))
-    analytic = ifft(spectra.astype(np.complex64) * signal_fft[None, :], axis=1, workers=-1)
+    # One batched inverse FFT for all wavelets at once, instead of one per frequency.
+    analytic = ifft(bank * signal_fft[None, :], axis=1, workers=-1)
 
-    return analytic.real ** 2 + analytic.imag ** 2
+    power = analytic.real ** 2
+    power += analytic.imag ** 2  # in place: the squares of a full epoch are megabytes
+    return power
+
+
+# The frequency-domain wavelets depend only on (srate, window length, freqs, n_cycles,
+# normalisation), never on the signal: building them is a (n_freqs x n_samples) exp,
+# which costs more than the convolution it prepares. Every epoch of a recording shares
+# one bank, so the last few are kept (a couple of windows' worth of memory).
+_BANKS = {}
+_BANK_ENTRIES = 4
+
+
+def _wavelet_bank(srate, n_samples, freqs, n_cycles, L2normalize):
+    """The (n_freqs, n_samples) complex64 frequency-domain Morlet wavelets."""
+    key = (float(srate), n_samples, freqs.tobytes(), freqs.dtype.str,
+           None if n_cycles is None else np.asarray(n_cycles, dtype=float).tobytes(),
+           bool(L2normalize))
+    bank = _BANKS.pop(key, None)
+    if bank is None:
+        if n_cycles is None:
+            n_cycles_arr = np.maximum(3.0, freqs / 2.0)
+        elif np.isscalar(n_cycles):
+            n_cycles_arr = np.full(len(freqs), float(n_cycles))
+        else:
+            n_cycles_arr = np.asarray(n_cycles, dtype=float)
+
+        fft_freqs = np.fft.fftfreq(n_samples, d=1.0 / srate).astype(np.float32)
+        sigma_f = (freqs / n_cycles_arr).astype(np.float32)[:, None]
+        spectra = np.exp(-0.5 * ((fft_freqs[None, :] - freqs.astype(np.float32)[:, None]) / sigma_f) ** 2)
+        if L2normalize:
+            spectra /= np.sqrt(np.sum(spectra ** 2, axis=1, keepdims=True))
+        bank = spectra.astype(np.complex64)
+        while len(_BANKS) >= _BANK_ENTRIES:
+            del _BANKS[next(iter(_BANKS))]
+    _BANKS[key] = bank  # re-inserted: least recently used is dropped first
+    return bank

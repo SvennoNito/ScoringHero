@@ -78,10 +78,18 @@ def display_freqs(freqs, freq_scale):
     return np.linspace(freqs[0], freqs[-1], len(freqs))
 
 
-def tf_image(power, freqs, settings, norm_stats):
-    """Turn Morlet `power` (n_freqs, n_times, on display_freqs(freqs, scale)) into
-    what the panel draws: the image in display orientation (n_times, n_freqs), the
-    displayed frequencies, and the colour levels.
+def log_power(power):
+    """log10 of Morlet power, floored so silence stays finite. The panel caches this
+    (not the linear power): every display mode is built from it. One allocation: a full
+    epoch is megabytes, and the floor's copy is written over by the logarithm."""
+    out = np.maximum(power, 1e-30)
+    return np.log10(out, out=out)
+
+
+def tf_image(log_power, freqs, settings, norm_stats):
+    """Turn `log_power` (n_freqs, n_times, log10 power on display_freqs(freqs, scale),
+    see `log_power`) into what the panel draws: the image in display orientation
+    (n_times, n_freqs), the displayed frequencies, and the colour levels.
 
     `freqs` is the wavelet grid the normalisation statistics are given on; when the
     displayed scale is linear they are interpolated onto the linear grid.
@@ -90,27 +98,37 @@ def tf_image(power, freqs, settings, norm_stats):
     if settings.freq_scale != "Logarithmic":
         norm_stats = norm_stats.on_grid(freqs, grid)
 
-    log_power = np.log10(np.maximum(power, 1e-30))
+    if settings.freq_limits:
+        # The grid rises, so the displayed frequencies are a slice: a view, and the
+        # per-frequency arithmetic below runs on the displayed rows only.
+        freq_min, freq_max = settings.freq_limits
+        rows = slice(int(np.searchsorted(grid, freq_min, "left")),
+                     int(np.searchsorted(grid, freq_max, "right")))
+        grid = grid[rows]
+        log_power = log_power[rows]
+        norm_stats = TfNormStats(*(stat[rows] for stat in norm_stats))
+
     mode = settings.display_mode
     if mode == "L2-Normalized Power":
-        image = log_power / norm_stats.rms[:, np.newaxis]
+        image = log_power / _column(norm_stats.rms)
     elif mode == "Z-Standardized Power":
         # robust z-score using night-wide log-power median/IQR per frequency
-        image = (log_power - norm_stats.median[:, np.newaxis]) / norm_stats.iqr[:, np.newaxis]
+        image = (log_power - _column(norm_stats.median)) / _column(norm_stats.iqr)
     elif mode == "dB (median baseline)":
         # 10 * log10(power / baseline) = 10 * (log10(power) - log10(baseline))
         baseline_log = np.log10(np.maximum(norm_stats.median_linear, 1e-30))
-        image = 10 * (log_power - baseline_log[:, np.newaxis])
+        image = log_power - _column(baseline_log)
+        image *= 10
     else:  # "Raw Power" and anything unknown: log10 power as-is
         image = log_power
 
     levels = list(settings.power_levels or DEFAULT_LEVELS.get(mode, (-1, 3)))
 
-    if settings.freq_limits:
-        freq_min, freq_max = settings.freq_limits
-        mask = (grid >= freq_min) & (grid <= freq_max)
-        image = image[mask, :]
-        grid = grid[mask]
-
     # col-major drawing: first axis = x = time
     return image.T, grid, levels
+
+
+def _column(stat):
+    """A per-frequency statistic as a float32 column, so the image arithmetic stays
+    single precision instead of being promoted to the statistics' double."""
+    return np.asarray(stat, dtype=np.float32)[:, np.newaxis]

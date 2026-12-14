@@ -13,8 +13,9 @@ view may go lives here, once:
 
 It is also the only trigger of a repaint. Requests are coalesced: the cheap panels are
 painted once per event-loop drain (so key presses arriving faster than a paint collapse
-into one), the expensive ones once navigation has stood still for SETTLE_MS. `Navigation.flush`
-paints what is still pending right now, for tests, screenshots and video scenes.
+into one), the expensive ones as soon as the epoch's wavelet power is in the cache, and
+otherwise once navigation has stood still for SETTLE_MS. `Navigation.flush` paints what
+is still pending right now, for tests, screenshots and video scenes.
 """
 
 from signal_processing.times_vector import epoch_window
@@ -29,7 +30,12 @@ ZOOM_MIN, ZOOM_MAX = 0.2, 10.0
 
 
 class Navigation:
-    SETTLE_MS = 120
+    # How long the view stands still before the expensive panels are painted. An epoch
+    # the background prefetch has prepared (utilities.tf_config_helper) only has to be
+    # drawn, which is a few milliseconds: it is painted in the same drain as the cheap
+    # panels, so one key press updates the whole window. Anything else waits for
+    # navigation to stop, so a held arrow key computes them once.
+    SETTLE_MS = 50
 
     def __init__(self, ui):
         self._ui = ui
@@ -204,7 +210,8 @@ class Navigation:
         light.start()
         # Restarted by every request: the expensive panels are computed once, for the
         # view navigation actually stops on.
-        heavy.start(self.SETTLE_MS)
+        heavy.start(0 if display.heavy_is_ready(self._ui, self._epoch, self._offset)
+                    else self.SETTLE_MS)
 
     def flush(self):
         """Paint everything still pending right now (tests, screenshots, video scenes)."""

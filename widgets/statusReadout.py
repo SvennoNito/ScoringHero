@@ -100,6 +100,7 @@ class StatusReadout:
         statusbar.addPermanentWidget(self.state)
         statusbar.addPermanentWidget(self.file)
         self._shown = None  # the state the labels already show
+        self._shown_stage = object()  # the stage the stage label is coloured for
 
     def update(self, state):
         """Fill the readout from a `StatusBarState` (see utilities.epoch_status)."""
@@ -107,16 +108,24 @@ class StatusReadout:
             return  # a stage edit and the repaint that follows it ask for the same state
         self._shown = state
         # Every label gets the application font explicitly: the ones restyled by set_role
-        # below otherwise end up in a different size than the untouched ones.
+        # below otherwise end up in a different size than the untouched ones. Setting it
+        # again on every repaint would relayout the status bar for nothing.
+        font = QApplication.font()
         for label in (self.stage, self.comparison, self.confidence, self.clock, self.state, self.file):
-            label.setFont(QApplication.font())
+            if label.font() != font:
+                label.setFont(font)
         status = state.status
         self.epoch.show_epoch(state.epoch)
         self.stage.setText(status.stage)
-        self.stage.setStyleSheet(
-            f"background: {stage_tint(status.stage)}; color: {stage_text_color(status.stage)};"
-            "border-radius: 4px; padding: 0 8px; font-weight: 700;"
-        )
+        # Restyling is a style-sheet reparse: only worth it when the stage, and with it
+        # the colour, actually changed. Most repaints are a move to an epoch scored the
+        # same way, or to an unscored one.
+        if self._shown_stage != status.stage:
+            self._shown_stage = status.stage
+            self.stage.setStyleSheet(
+                f"background: {stage_tint(status.stage)}; color: {stage_text_color(status.stage)};"
+                "border-radius: 4px; padding: 0 8px; font-weight: 700;"
+            )
         badge = self.stage_badge
         badge.setVisible(state.show_badge)
         badge.show_stage(

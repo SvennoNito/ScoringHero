@@ -6,7 +6,7 @@ import pytest
 
 from config.default_config import default_configuration
 from signal_processing.tf_image import (DEFAULT_LEVELS, TfNormStats, TfSettings, display_freqs,
-                                        tf_image)
+                                        log_power, tf_image)
 
 FREQS = np.geomspace(1.0, 32.0, 8)
 
@@ -28,7 +28,8 @@ def _settings(**kw):
 
 def test_raw_power_is_log10_power_in_display_orientation():
     power = _power()
-    image, freqs, levels = tf_image(power, FREQS, _settings(display_mode="Raw Power"), _norm_stats())
+    image, freqs, levels = tf_image(log_power(power), FREQS,
+                                    _settings(display_mode="Raw Power"), _norm_stats())
     assert image.shape == (5, len(FREQS))  # x = time, y = frequency
     assert np.allclose(image, np.log10(power).T)
     assert np.array_equal(freqs, FREQS)
@@ -37,49 +38,54 @@ def test_raw_power_is_log10_power_in_display_orientation():
 
 def test_l2_normalized_power_divides_log_power_by_the_rms_of_each_frequency():
     power, stats = _power(), _norm_stats()
-    image, _, levels = tf_image(power, FREQS, _settings(display_mode="L2-Normalized Power"), stats)
+    image, _, levels = tf_image(log_power(power), FREQS,
+                                _settings(display_mode="L2-Normalized Power"), stats)
     assert np.allclose(image, (np.log10(power) / stats.rms[:, None]).T)
     assert levels == list(DEFAULT_LEVELS["L2-Normalized Power"])
 
 
 def test_z_standardized_power_is_a_robust_z_score_of_log_power_per_frequency():
     power, stats = _power(), _norm_stats()
-    image, _, levels = tf_image(power, FREQS, _settings(display_mode="Z-Standardized Power"), stats)
+    image, _, levels = tf_image(log_power(power), FREQS,
+                                _settings(display_mode="Z-Standardized Power"), stats)
     expected = (np.log10(power) - stats.median[:, None]) / stats.iqr[:, None]
     assert np.allclose(image, expected.T)
     assert levels == list(DEFAULT_LEVELS["Z-Standardized Power"])
     # power equal to the median baseline sits at zero
     at_median = np.repeat(10 ** stats.median[:, None], 5, axis=1)
-    image, _, _ = tf_image(at_median, FREQS, _settings(display_mode="Z-Standardized Power"), stats)
-    assert np.allclose(image, 0.0)
+    image, _, _ = tf_image(log_power(at_median), FREQS,
+                           _settings(display_mode="Z-Standardized Power"), stats)
+    assert np.allclose(image, 0.0, atol=1e-5)  # single precision: the image only feeds colours
 
 
 def test_db_median_baseline_is_ten_log10_of_power_over_the_linear_median():
     power, stats = _power(), _norm_stats()
-    image, _, levels = tf_image(power, FREQS, _settings(display_mode="dB (median baseline)"), stats)
-    assert np.allclose(image, (10 * np.log10(power / stats.median_linear[:, None])).T)
+    image, _, levels = tf_image(log_power(power), FREQS,
+                                _settings(display_mode="dB (median baseline)"), stats)
+    assert np.allclose(image, (10 * np.log10(power / stats.median_linear[:, None])).T, atol=1e-5)
     assert levels == list(DEFAULT_LEVELS["dB (median baseline)"])
     # ten times the baseline is 10 dB above it
     tenfold = np.repeat(10 * stats.median_linear[:, None], 5, axis=1)
-    image, _, _ = tf_image(tenfold, FREQS, _settings(display_mode="dB (median baseline)"), stats)
+    image, _, _ = tf_image(log_power(tenfold), FREQS,
+                           _settings(display_mode="dB (median baseline)"), stats)
     assert np.allclose(image, 10.0)
 
 
 def test_zero_power_stays_finite_instead_of_minus_infinity():
-    image, _, _ = tf_image(np.zeros((len(FREQS), 5)), FREQS,
+    image, _, _ = tf_image(log_power(np.zeros((len(FREQS), 5))), FREQS,
                            _settings(display_mode="Raw Power"), _norm_stats())
     assert np.all(np.isfinite(image))
 
 
 def test_configured_power_levels_win_over_the_display_modes_defaults():
     settings = _settings(display_mode="Raw Power", power_levels=(-2, 7))
-    _, _, levels = tf_image(_power(), FREQS, settings, _norm_stats())
+    _, _, levels = tf_image(log_power(_power()), FREQS, settings, _norm_stats())
     assert levels == [-2, 7]
 
 
 def test_frequency_limits_trim_both_the_image_and_the_frequencies():
     settings = TfSettings(display_mode="Raw Power", freq_scale="Logarithmic", freq_limits=(2, 16))
-    image, freqs, _ = tf_image(_power(), FREQS, settings, _norm_stats())
+    image, freqs, _ = tf_image(log_power(_power()), FREQS, settings, _norm_stats())
     assert np.array_equal(freqs, FREQS[(FREQS >= 2) & (FREQS <= 16)])
     assert image.shape == (5, len(freqs))
     assert np.allclose(image, np.log10(_power())[(FREQS >= 2) & (FREQS <= 16), :].T)
@@ -90,8 +96,9 @@ def test_a_linear_scale_displays_a_linear_grid_with_the_stats_interpolated_onto_
     assert np.allclose(grid, np.linspace(FREQS[0], FREQS[-1], len(FREQS)))
     stats = _norm_stats()
     power = _power()
-    image, freqs, _ = tf_image(power, FREQS, TfSettings(display_mode="Z-Standardized Power",
-                                                        freq_scale="Linear", freq_limits=()), stats)
+    image, freqs, _ = tf_image(log_power(power), FREQS,
+                               TfSettings(display_mode="Z-Standardized Power",
+                                          freq_scale="Linear", freq_limits=()), stats)
     assert np.array_equal(freqs, grid)
     median = np.interp(grid, FREQS, stats.median)
     iqr = np.interp(grid, FREQS, stats.iqr)
@@ -100,7 +107,8 @@ def test_a_linear_scale_displays_a_linear_grid_with_the_stats_interpolated_onto_
 
 @pytest.mark.parametrize("mode", list(DEFAULT_LEVELS))
 def test_every_display_mode_yields_a_finite_image_and_two_levels(mode):
-    image, _, levels = tf_image(_power(), FREQS, _settings(display_mode=mode), _norm_stats())
+    image, _, levels = tf_image(log_power(_power()), FREQS, _settings(display_mode=mode),
+                                _norm_stats())
     assert np.all(np.isfinite(image)) and len(levels) == 2
 
 

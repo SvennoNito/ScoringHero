@@ -94,7 +94,8 @@ def _epoch_periodograms(rows, times, srate, settings):
 
 
 def _wavelet_cache(rows, times, srate, settings):
-    """The wavelet panel's power cache; emptying it is the whole recompute."""
+    """The wavelet panel's per-epoch log-power cache; emptying it is the whole
+    recompute."""
     return {"tf_cache": {}}
 
 

@@ -28,6 +28,8 @@ class SignalWidget(QWidget):
         # Full-rate data of the traces currently shown, for redrawing them at the new
         # detail level when the panel is resized (see _set_trace).
         self._traces = []
+        self._px = None  # pixel columns of the panel (see _panel_px)
+        self._edges_key, self._edges = None, None  # decimation column edges (see _decimate)
         self.axes.getViewBox().sigResized.connect(self._on_resized)
         # self.setWindowFlags(Qt.FramelessWindowHint)
         # self.setAttribute(Qt.WA_TranslucentBackground)
@@ -98,28 +100,44 @@ class SignalWidget(QWidget):
     def _on_resized(self):
         for pill in self.written_channel_labels:
             pill.refresh()
+        self._px = None  # the panel's pixel columns, and with them the decimation, changed
         # The panel got wider or narrower: the traces are decimated to its pixel
         # columns, so they are pushed again at the new width.
-        for item, times, values in self._traces:
-            item.setData(*self._decimate(times, values))
+        for item, times, values, width in self._traces:
+            item.setData(*self._decimate(times, values, width))
 
     def _panel_px(self):
-        """Pixel columns the traces have to fill."""
-        return max(1, int(self.axes.getViewBox().width()))
+        """Pixel columns the traces have to fill. Cached: every trace of every epoch
+        asks for it, and it only changes when the panel is resized."""
+        if self._px is None:
+            self._px = max(1, int(self.axes.getViewBox().width()))
+        return self._px
 
-    def _decimate(self, times, values):
+    def _column_edges(self, n, px):
+        """First sample index of each column, for `n` samples. The channels of an epoch
+        share one window, so this is built once per epoch, not once per channel."""
+        if self._edges_key != (n, px):
+            self._edges_key = (n, px)
+            self._edges = np.unique((np.arange(px) * (n / px)).astype(np.intp))
+        return self._edges
+
+    def _decimate(self, times, values, pen_width=1):
         """`times, values` reduced to the minimum and the maximum of the samples falling
-        into each pixel column of the panel. The drawn line covers the same pixels the
+        into each column of the panel. The drawn line covers the same pixels the
         full-rate trace would: peak-to-peak amplitude is preserved exactly, which plain
         subsampling would not do (a peak can move by at most one column). Below two
         samples per column the data is passed through unchanged, so a zoomed-in view
-        stays exact."""
-        px = self._panel_px()
+        stays exact.
+
+        A column is as wide as the pen: a line drawn `pen_width` pixels wide cannot show
+        detail finer than that, and every segment costs the same to stroke, so a wider
+        pen is given proportionally fewer of them."""
+        px = max(1, int(self._panel_px() / max(1, round(pen_width))))
         if len(values) < 2 * px:
             return times, values
         # Column edges, so the last column keeps the samples a fixed block size would
         # drop at the end of the window.
-        edges = np.unique((np.arange(px) * (len(values) / px)).astype(np.intp))
+        edges = self._column_edges(len(values), px)
         out = np.empty(2 * len(edges), dtype=values.dtype)
         out[0::2] = np.minimum.reduceat(values, edges)
         out[1::2] = np.maximum.reduceat(values, edges)
@@ -131,10 +149,16 @@ class SignalWidget(QWidget):
 
     def _set_trace(self, item, times, values, pen):
         """Show `values` on `item`, decimated to the panel's pixel columns, and keep the
-        full-rate copy for the next resize."""
-        self._traces.append((item, times, values))
-        tt, vv = self._decimate(times, values)
-        item.setData(tt, vv, pen=pen)
+        full-rate copy for the next resize. The pen is handed over only when it is not
+        the one the curve already draws with: setting it rebuilds the curve's pen and
+        invalidates it, which an epoch change has no reason to do."""
+        width = pen.widthF()
+        self._traces.append((item, times, values, width))
+        tt, vv = self._decimate(times, values, width)
+        if item.opts.get("pen") is pen:
+            item.setData(tt, vv)
+        else:
+            item.setData(tt, vv, pen=pen)
 
     def draw_events(self, events, span):
         """Show a box, positioned and coloured, for every event of `events` that overlaps
@@ -216,9 +240,13 @@ class SignalWidget(QWidget):
         show_amplitude_lines = config[0].get("Show_amplitude_lines", True)
 
         self._traces = []
-        self._resize_pool(self.drawn_signals, numchans_visible, pg.PlotDataItem)
+        # PlotCurveItem, not PlotDataItem: the traces are plain lines, already decimated
+        # to the panel's pixel columns (see _decimate). PlotDataItem's downsampling,
+        # symbol and data-bounds layer would be run for every channel of every epoch.
+        self._resize_pool(self.drawn_signals, numchans_visible, pg.PlotCurveItem)
         self._resize_pool(self.drawn_overlay_signals,
-                          numchans_visible if eeg_data_overlay is not None else 0, pg.PlotDataItem)
+                          numchans_visible if eeg_data_overlay is not None else 0,
+                          pg.PlotCurveItem)
         self._resize_pool(self.drawn_zerolines,
                           numchans_visible if show_zero_lines else 0, self._new_zero_line)
         self._resize_pool(self.amplitude_lines,
