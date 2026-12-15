@@ -110,7 +110,9 @@ class SignalWidget(QWidget):
         """Pixel columns the traces have to fill. Cached: every trace of every epoch
         asks for it, and it only changes when the panel is resized."""
         if self._px is None:
-            self._px = max(1, int(self.axes.getViewBox().width()))
+            # Device pixels: on a scaled display a logical pixel is several screen pixels.
+            dpr = self.axes.devicePixelRatioF()
+            self._px = max(1, int(self.axes.getViewBox().width() * dpr))
         return self._px
 
     def _column_edges(self, n, px):
@@ -138,14 +140,24 @@ class SignalWidget(QWidget):
         # Column edges, so the last column keeps the samples a fixed block size would
         # drop at the end of the window.
         edges = self._column_edges(len(values), px)
-        out = np.empty(2 * len(edges), dtype=values.dtype)
-        out[0::2] = np.minimum.reduceat(values, edges)
-        out[1::2] = np.maximum.reduceat(values, edges)
-        tt = np.empty(2 * len(edges), dtype=times.dtype)
-        tt[0::2] = times[edges]
-        tt[1::2] = times[edges]
-        tt[-1] = times[-1]  # the trace spans the whole window, up to its last sample
-        return tt, out
+        # Each column keeps its minimum and maximum at the samples they occur at, in
+        # time order: drawing both at the column start, min first, turns every column
+        # into a vertical bar and the trace into a sawtooth (spindles become a smear).
+        cols = np.arange(len(edges))
+        col = np.repeat(cols, np.diff(np.append(edges, len(values))))
+        ilo = self._first_at(values == np.minimum.reduceat(values, edges)[col], col, cols)
+        ihi = self._first_at(values == np.maximum.reduceat(values, edges)[col], col, cols)
+        idx = np.empty(2 * len(edges), dtype=np.intp)
+        idx[0::2] = np.minimum(ilo, ihi)
+        idx[1::2] = np.maximum(ilo, ihi)
+        idx[-1] = len(values) - 1  # the trace spans the whole window, up to its last sample
+        return times[idx], values[idx]
+
+    @staticmethod
+    def _first_at(mask, col, cols):
+        """Index of the first True of `mask` in each column."""
+        pos = np.flatnonzero(mask)
+        return pos[np.searchsorted(col[pos], cols)]
 
     def _set_trace(self, item, times, values, pen):
         """Show `values` on `item`, decimated to the panel's pixel columns, and keep the
