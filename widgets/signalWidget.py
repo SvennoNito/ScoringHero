@@ -135,7 +135,8 @@ class SignalWidget(QWidget):
         detail finer than that, and every segment costs the same to stroke, so a wider
         pen is given proportionally fewer of them."""
         px = max(1, int(self._panel_px() / max(1, round(pen_width))))
-        if len(values) < 2 * px:
+        # NaN (gaps) defeats the min/max lookup below; such traces are drawn full-rate.
+        if len(values) < 2 * px or np.isnan(values).any():
             return times, values
         # Column edges, so the last column keeps the samples a fixed block size would
         # drop at the end of the window.
@@ -150,7 +151,8 @@ class SignalWidget(QWidget):
         idx = np.empty(2 * len(edges), dtype=np.intp)
         idx[0::2] = np.minimum(ilo, ihi)
         idx[1::2] = np.maximum(ilo, ihi)
-        idx[-1] = len(values) - 1  # the trace spans the whole window, up to its last sample
+        if idx[-1] != len(values) - 1:  # the trace spans the whole window
+            idx = np.append(idx, len(values) - 1)
         return times[idx], values[idx]
 
     @staticmethod
