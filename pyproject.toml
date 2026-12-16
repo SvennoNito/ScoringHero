@@ -1,6 +1,6 @@
 [project]
 name = "scoringhero"
-version = "0.3.4pre4"
+version = "0.3.4pre5"
 description = "Open-source GUI application for sleep EEG scoring and visualization"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE", "NOTICE"]

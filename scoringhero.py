@@ -175,12 +175,12 @@ class Ui_MainWindow(QMainWindow):
         if hasattr(sys, '_MEIPASS'):
             # PyInstaller: resources in temp extraction dir, exe is the real location
             self.app_path = sys._MEIPASS
-            self.default_data_path = os.path.dirname(os.path.abspath(sys.executable))
+            self.default_data_path = exe_dir()
         elif os.environ.get('NUITKA_ONEFILE_PARENT'):
             # Nuitka onefile: __file__ is the temp extraction dir (where resources are)
-            # sys.executable is the actual .exe path
+            # sys.argv[0] is the launched .exe (sys.executable is inside the extraction dir)
             self.app_path = os.path.dirname(os.path.abspath(__file__))
-            self.default_data_path = os.path.dirname(os.path.abspath(sys.executable))
+            self.default_data_path = exe_dir()
         else:
             # Running as a script
             self.app_path = os.path.dirname(os.path.abspath(__file__))

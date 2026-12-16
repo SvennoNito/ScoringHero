@@ -11,6 +11,7 @@ progress.
 import json
 import os
 import sys
+from utilities.exe_dir import exe_dir
 import tempfile
 
 import numpy as np
@@ -49,7 +50,7 @@ def _settings_paths(ui):
     """
     directories = []
     if is_frozen():
-        directories.append(os.path.dirname(os.path.abspath(sys.executable)))
+        directories.append(exe_dir())
     else:
         directories.append(ui.app_path)
     directories.append(os.path.join(os.path.expanduser("~"), ".scoringhero"))

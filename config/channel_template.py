@@ -22,6 +22,7 @@ as a fallback for read-only install locations.
 import json
 import os
 import sys
+from utilities.exe_dir import exe_dir
 
 _TEMPLATE_FILENAME = "channel_template.json"
 
@@ -37,7 +38,7 @@ def _is_frozen():
 def _template_paths(app_path):
     directories = []
     if _is_frozen():
-        directories.append(os.path.dirname(os.path.abspath(sys.executable)))
+        directories.append(exe_dir())
     elif app_path:
         directories.append(app_path)
     directories.append(os.path.join(os.path.expanduser("~"), ".scoringhero"))
