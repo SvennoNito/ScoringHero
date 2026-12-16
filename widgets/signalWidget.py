@@ -127,16 +127,17 @@ class SignalWidget(QWidget):
         """`times, values` reduced to the minimum and the maximum of the samples falling
         into each column of the panel. The drawn line covers the same pixels the
         full-rate trace would: peak-to-peak amplitude is preserved exactly, which plain
-        subsampling would not do (a peak can move by at most one column). Below two
-        samples per column the data is passed through unchanged, so a zoomed-in view
-        stays exact.
+        subsampling would not do (a peak can move by at most one column). Below four
+        samples per column the data is passed through unchanged: a zoomed-in view stays
+        exact, and at low rates the min/max lookup costs more than the segments it saves
+        (measured break-even ~3 samples per column).
 
         A column is as wide as the pen: a line drawn `pen_width` pixels wide cannot show
         detail finer than that, and every segment costs the same to stroke, so a wider
         pen is given proportionally fewer of them."""
         px = max(1, int(self._panel_px() / max(1, round(pen_width))))
         # NaN (gaps) defeats the min/max lookup below; such traces are drawn full-rate.
-        if len(values) < 2 * px or np.isnan(values).any():
+        if len(values) < 4 * px or np.isnan(values).any():
             return times, values
         # Column edges, so the last column keeps the samples a fixed block size would
         # drop at the end of the window.
